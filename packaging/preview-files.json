@@ -158,5 +158,8 @@
   "docs/maintenance.md",
   "Feedback.cmd",
   "TRIAL.md",
-  "trial/sample.txt"
+  "trial/sample.txt",
+  "Stop.cmd",
+  "scripts/launcher-error.ps1",
+  "tests/test_launcher_errors.py"
 ]

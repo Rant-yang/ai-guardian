@@ -27,12 +27,14 @@ def support_report(home=None):
 
 def export_report(root,home=None):
     from .config_files import check_path
+    # Build first so failed diagnostics cannot leave an empty, seemingly valid report.
+    content=json.dumps(support_report(home),ensure_ascii=False,indent=2)
     directory=Path(root)/'.local'/'support'
     check_path(directory);directory.mkdir(parents=True,exist_ok=True)
     target=directory/('report-'+datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')+'-'+secrets.token_hex(4)+'.json')
     check_path(target)
     with target.open('x',encoding='utf-8') as stream:
-        json.dump(support_report(home),stream,ensure_ascii=False,indent=2)
+        stream.write(content)
     return target
 
 
@@ -107,7 +109,7 @@ def main():
         print('撤销未全部完成，请保留本项目目录，处理以上冲突后重试。')
         raise SystemExit(1)
     print('当前检查范围内的接入已撤销。重新启动 Agent 后验证普通读写。')
-    print('请关闭 Guardian 窗口，再运行 scripts/stop-background.ps1 正常停止后台。')
+    print('请关闭 Guardian 窗口，再双击 Stop.cmd，确认后正常停止后台。')
     print('本地记录和备份仍保留；确认不再需要后再处理项目目录。项目级或其他安装位置的接入不在本次范围内。')
 
 

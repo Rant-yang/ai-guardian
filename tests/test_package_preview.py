@@ -50,7 +50,7 @@ class PreviewPackageTests(unittest.TestCase):
         content,_=build()
         with zipfile.ZipFile(io.BytesIO(content)) as archive:
             for name in ('setup.ps1','guardian/server.py','guardian/semantic_gate.py','guardian/rules.json',
-                         'Check.cmd','Disconnect.cmd','Feedback.cmd','TRIAL.md','trial/sample.txt',
+                         'Check.cmd','Disconnect.cmd','Stop.cmd','Feedback.cmd','TRIAL.md','trial/sample.txt',
                          'guardian/maintenance.py','scripts/maintenance.ps1','docs/maintenance.md',
                          'scripts/runtime.ps1','scripts/install_codex_hooks.py','integrations/opencode/guardian.mjs',
                          'docs/quick-start.md','docs/preview-packaging.md','docs/opencode-patch-verification.json',

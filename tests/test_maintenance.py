@@ -9,6 +9,11 @@ from guardian.onboarding import Onboarding
 
 
 class MaintenanceTests(unittest.TestCase):
+    def test_report_generation_failure_leaves_no_empty_export(self):
+        with patch('guardian.maintenance.support_report',side_effect=OSError('fixture')):
+            with self.assertRaises(OSError):export_report(self.home,self.home)
+        self.assertFalse((self.home/'.local/support').exists())
+
     def test_support_export_projects_only_allowed_fields_and_never_overwrites(self):
         rows=[dict(id='claude',configuration='attention',command='PRIVATE_TOKEN',
                    path='PRIVATE_PATH',warnings=['PRIVATE_WARNING'])]

@@ -7,8 +7,7 @@ try {
     $ticket=Invoke-RestMethod 'http://127.0.0.1:8765/api/launch-ticket' -Method Post -Headers @{Authorization="Bearer $tokenValue"} -ContentType 'application/json' -Body '{}' -TimeoutSec 3
     Start-Process ('http://127.0.0.1:8765/#connect='+$ticket.ticket)
 } catch {
-    $_.Exception.Message | Set-Content -LiteralPath (Join-Path $projectRoot '.local/launcher-error.log')
-    $popup=New-Object -ComObject WScript.Shell
-    $null=$popup.Popup(('Guardian could not start. See '+(Join-Path $projectRoot '.local\launcher-error.log')),0,'Guardian',16)
+    . (Join-Path $PSScriptRoot 'launcher-error.ps1')
+    Show-GuardianLauncherError -ProjectRoot $projectRoot -Message $_.Exception.Message
     exit 1
 }
