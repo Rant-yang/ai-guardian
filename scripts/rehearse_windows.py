@@ -41,10 +41,11 @@ def rehearse(archive):
         run(*setup, "-CheckOnly")
         if (project / ".venv").exists():
             raise RuntimeError("Prerequisite check unexpectedly created a virtual environment")
-        run(*setup, "-NoOpen")
+        # Reproduce legacy Windows encoding even on UTF-8 developer machines.
+        run(*setup, "-NoOpen", PYTHONIOENCODING="cp1252", PYTHONUTF8="0")
         python = project / ".venv/Scripts/python.exe"
         run(python, "-c", f"import sys, webview, guardian.server; assert sys.version_info[:2] == {sys.version_info[:2]}")
-        run(python, "-m", "pip", "check")
+        run(python, "-X", "utf8", "-m", "pip", "check")
         if b"no network installation needed" not in run(*setup, "-NoOpen", PIP_NO_INDEX="1"):
             raise RuntimeError("Second installation did not reuse the existing environment")
         for path in (project / ".local", home / ".claude", home / ".codex", home / ".config/opencode"):

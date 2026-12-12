@@ -3,8 +3,14 @@ $ErrorActionPreference='Stop'
 $projectRoot=$PSScriptRoot
 $setupLock=$null
 $setupLockHeld=$false
+$oldPythonEncoding=$env:PYTHONIOENCODING
+$oldPythonUtf8=$env:PYTHONUTF8
 Push-Location $projectRoot
 try {
+    # pip prints absolute paths even when its output is redirected on Windows.
+    # A legacy output code page can abort installation in a Unicode directory.
+    $env:PYTHONIOENCODING='utf-8'
+    $env:PYTHONUTF8='1'
     . (Join-Path $projectRoot 'scripts\runtime.ps1')
     if(-not $CheckOnly) {
         $hasher=[Security.Cryptography.SHA256]::Create()
@@ -84,6 +90,8 @@ except Exception:
         if($LASTEXITCODE -ne 0) { throw 'Installation completed, but Guardian did not open. Check .local/launcher-error.log.' }
     }
 } finally {
+    $env:PYTHONIOENCODING=$oldPythonEncoding
+    $env:PYTHONUTF8=$oldPythonUtf8
     if($setupLockHeld) { $setupLock.ReleaseMutex() }
     if($setupLock) { $setupLock.Dispose() }
     Pop-Location
