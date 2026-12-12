@@ -26,6 +26,8 @@ def main():
         folder=Path(tmp)
         engine=Engine(':memory:')
         guard=Server(('127.0.0.1',0),engine,'fixture-token')
+        guard.policy.set('opencode-plugin', 'protect')
+        guard.integrations = lambda force=False: []
         model=ThreadingHTTPServer(('127.0.0.1',0),ModelHandler)
         model.tool_name='bash'
         model.results=[]
@@ -47,7 +49,11 @@ def main():
              'GUARDIAN_TOKEN_FILE':str(folder/'token'),'XDG_CONFIG_HOME':str(folder/'config'),
              'XDG_DATA_HOME':str(folder/'data'),'XDG_STATE_HOME':str(folder/'state'),
              'OPENCODE_DISABLE_AUTOUPDATE':'true','OPENCODE_DISABLE_MODELS_FETCH':'true','OPENCODE_DISABLE_DEFAULT_PLUGINS':'true',
-             'OPENCODE_CONFIG':str(folder/'opencode.json')}
+             # The working directory already supplies opencode.json. Keep npm
+             # resolution offline when this isolated profile has an empty cache.
+             'OPENCODE_DISABLE_PROJECT_CONFIG':'false','npm_config_offline':'true',
+             'npm_config_fetch_retries':'0','npm_config_fetch_timeout':'10000'}
+        env.pop('OPENCODE_CONFIG', None)
         fixture_gate=enforcement_fixture();fixture_gate.start()
         try:
             for name,command in [('normal','echo GUARDIAN_NORMAL_FIXTURE'),('risk',BLOCK_COMMAND),
@@ -88,7 +94,15 @@ def main():
             engine.close()
     (ROOT/'docs/opencode-local-verification.json').write_text(json.dumps(report,indent=2),encoding='utf-8')
     print(json.dumps(report,indent=2))
-    return 0 if len(report)==3 and report[0].get('normal_output_seen') and not report[0].get('tool_result_error') and report[1].get('guardian_denial_seen') and 'tool_returned' in report[0]['execution_states'] and 'blocked' in report[1]['execution_states'] and report[2].get('output_signal_seen') and report[2].get('output_text_seen') and not report[2].get('tool_result_error') else 1
+    passed = (len(report)==3 and all(row.get('exit_code')==0 and row.get('guardian_events')==1
+                                     and row.get('tool_result_received') for row in report)
+              and report[0]['normal_output_seen'] and not report[0]['tool_result_error']
+              and report[1]['guardian_denial_seen'] and not report[1]['normal_output_seen']
+              and report[1]['execution_states']==['blocked']
+              and all(report[i]['execution_states']==['tool_returned'] for i in (0,2))
+              and report[2]['output_signal_seen'] and report[2]['output_text_seen']
+              and not report[2]['tool_result_error'])
+    return 0 if passed else 1
 
 
 if __name__=='__main__':
