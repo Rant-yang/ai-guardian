@@ -151,7 +151,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(408,{'error':'request input deadline exceeded; no decision'})
         if not self.boundary():
             return self.reply(403, {'error': 'origin or host rejected'})
-        static = {'/overlay': ('index.html', 'text/html; charset=utf-8'), '/orb': ('index.html', 'text/html; charset=utf-8'), '/': ('index.html', 'text/html; charset=utf-8'), '/monitor': ('index.html', 'text/html; charset=utf-8'), '/app.js': ('app.js', 'text/javascript; charset=utf-8'), '/viz.js': ('viz.js', 'text/javascript; charset=utf-8'), '/style.css': ('style.css', 'text/css; charset=utf-8')}
+        static = {'/overlay': ('index.html', 'text/html; charset=utf-8'), '/orb': ('index.html', 'text/html; charset=utf-8'), '/': ('index.html', 'text/html; charset=utf-8'), '/monitor': ('index.html', 'text/html; charset=utf-8'), '/app.js': ('app.js', 'text/javascript; charset=utf-8'), '/deep-space.webp': ('deep-space.webp', 'image/webp'), '/orb.js': ('orb.js', 'text/javascript; charset=utf-8'), '/viz.js': ('viz.js', 'text/javascript; charset=utf-8'), '/style.css': ('style.css', 'text/css; charset=utf-8')}
         if self.path in static:
             name, mime = static[self.path]
             return self.reply(200, (ROOT / 'web' / name).read_bytes(), mime)

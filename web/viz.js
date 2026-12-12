@@ -29,13 +29,14 @@
     return 'rgba(' + ((n>>16)&255) + ',' + ((n>>8)&255) + ',' + (n&255) + ',' + a + ')';
   }
 
-  let W=0, H=0, cx=0, cy=0, R=54, canvasDpr=0;
+  let baseR=0, W=0, H=0, cx=0, cy=0, R=54, canvasDpr=0;
 
 
   /* ================= 三维 ================= */
-  const FOV = 460, CAMD = 460;      // 焦距 / 相机距离
+  // Keep perspective bounded at every window size.
   function proj(x, y, z){
-    const s = FOV / Math.max(z + CAMD, 1);
+    const focal=Math.max(460,Math.min(W,H)*1.42);
+    const s = focal / Math.max(z + focal, 1);
     return { x: cx + x*s, y: cy + y*s, s: s };
   }
 
@@ -55,6 +56,22 @@
 
   const particles = [], bursts = [], ripples = [];
   let coreFlash = 0, absorbPulse = 0;
+  let warningPulse=0, enhanced=true, gpuCore;
+  const motion=document.getElementById('motion');
+  const motionKey='guardian-orb-motion-v2';
+  function applyMotion(value){
+    if(!['classic','on','lite','off'].includes(value))return;
+    motion.value=value;
+    if(value==='off')window.guardianVizClear?.();
+  }
+  try{applyMotion(window.localStorage?.getItem(motionKey));}catch{}
+  motion.addEventListener?.('change',()=>{
+    applyMotion(motion.value);
+    try{window.localStorage?.setItem(motionKey,motion.value);}catch{}
+  });
+  window.addEventListener?.('storage',event=>{
+    if(event.key===motionKey)applyMotion(event.newValue);
+  });
 
 
 
@@ -74,9 +91,12 @@
     const s = srcPts[i]; if(!s) return;
 
     const ang = Math.atan2(s.y-cy, s.x-cx);
-    const p2 = { x: cx + Math.cos(ang)*R*0.99, y: cy + Math.sin(ang)*R*0.99 };
+    const drift=(Math.random()-.5)*.38;
+    const p2 = { x: cx + Math.cos(ang+drift)*R*.99, y: cy + Math.sin(ang+drift)*R*.99 };
     const p0 = { x: s.x, y: s.y };
     const p1 = makeCtrl(s, p2.x, p2.y);
+    const curl=R*(.27*s.curve+(Math.random()-.5)*.24);
+    p1.x-=Math.sin(ang)*curl;p1.y+=Math.cos(ang)*curl;
     let L = 0, prev = p0;
     for(let t=0.05;t<=1.001;t+=0.05){
       const p = bezierPt(p0,p1,p2,t);
@@ -85,18 +105,22 @@
     }
     particles.push({
       p0:p0, p1:p1, p2:p2, t:-Math.random()*.3,
-      speed:(0.24 + Math.random()*0.22) / Math.max(L,1),
+      speed:1/(360+Math.random()*120+L*1.1),
       col:col.c, kind:col.kind,
-      size:1.3 + Math.random()*1.5,
+      size:.82 + Math.random()*1.25,
       bypass:!!s.bypass, armed:false
     });
   }
 
   function absorb(pt, col, kind){
-    absorbedColor=col;
+    absorbedColor=kind==='warn'?WARN:col;
+    if(kind==='warn')warningPulse=1;
+    // Overlapping drops share a shock wave instead of flashing twelve times.
+    if(ripples.length>=12)ripples.shift();
     ripples.push({x:pt.x, y:pt.y, r:2, max:R*2.2, a:0.6, col:col});
     absorbPulse = 1;
     if(kind === 'bad'){
+      if(coreFlash>.68)return;
       coreFlash = 1;
       for(let n=0;n<18;n++){
         const a = Math.random()*Math.PI*2, v = 1.5 + Math.random()*3;
@@ -110,7 +134,11 @@
 
   /* ================= 绘制 ================= */
   // Three clean orbital planes shared by luminous rings, beads and source nodes.
-  const ORBITS=[{tilt:1.02,angle:-.30,size:1,color:CHANNELS[0]},
+  const STAR_ORBITS=[{tilt:1.02,angle:-.30,size:1,color:CHANNELS[0]},
+    {tilt:1.24,angle:-.61,size:.99,color:CHANNELS[1]},
+    {tilt:1.03,angle:.31,size:.84,color:CHANNELS[2]}];
+  let ORBITS=STAR_ORBITS;
+  const CLASSIC_ORBITS=[STAR_ORBITS[0],
     {tilt:1.18,angle:-.78,size:.96,color:CHANNELS[1]},
     {tilt:.88,angle:.48,size:.82,color:CHANNELS[2]}];
   const SOURCE_ORBITS=[0,1,2,1,0];
@@ -121,6 +149,29 @@
     const p=proj(x*Math.cos(orbit.angle)-y*Math.sin(orbit.angle),
       x*Math.sin(orbit.angle)+y*Math.cos(orbit.angle),z);
     return {x:p.x,y:p.y,z,scale:p.s,near:(1-Math.sin(angle))/2};
+  }
+  // CPU projection for live emitters is the inverse of the shader's ray intersection.
+  const planes=new Float32Array(12);
+  let cinematic=false;
+  function prepareScene(T){
+    cinematic=false;
+    if(!enhanced||!window.createGuardianCore||gpuCore===null)return;
+    try{if(!gpuCore)gpuCore=window.createGuardianCore();}catch{gpuCore=null;}
+    if(!gpuCore)return;
+    cinematic=true;
+    const t=T*.001;
+    for(let i=0;i<3;i++){
+      const angle=[-.25,-.64,.31][i]+.14*Math.sin(.51*t+i)+.07*Math.sin(.84*t);
+      planes.set([Math.cos(angle),Math.sin(angle),[.52,.265,.48][i]+.10*Math.sin(t*.41+i),
+        [2.41,2.53,2.07][i]],4*i);
+    }
+  }
+  function scenePoint(ring,a){
+    const j=ring*4,c=planes[j],s=planes[j+1],ell=planes[j+2],radius=planes[j+3];
+    const x=Math.cos(a)*radius,y=Math.sin(a)*radius;
+    const z=y*Math.sqrt(1-ell*ell),scale=1/(1-z*.055);
+    return {x:cx+(x*c-y*ell*s)*R*scale,y:cy+(x*s+y*ell*c)*R*scale,
+      z:-z*R,scale,near:.5+.5*Math.sin(a)};
   }
   const plasmaSprites=new Map();
   function plasmaSprite(color){
@@ -157,7 +208,7 @@
   function orbitSamples(T){
     // Rear/front passes share precisely the same geometry within one frame.
     // Size is part of the key because reduced-motion time stays at zero.
-    const key=[T,W,H,cx,cy,R].join(':');
+    const key=[T,W,H,cx,cy,R,enhanced].join(':');
     if(orbitFrame?.key===key)return orbitFrame.rings;
     const rings=ORBITS.map((orbit,ring)=>{
       const samples=[];
@@ -176,13 +227,42 @@
     const rings=orbitSamples(T);
     ctx.save();
     for(let ring=0;ring<ORBITS.length;ring++){
-      const color=ORBITS[ring].color;
+      const color=coreFlash>.38?BAD:warningPulse>.47&&ring===2?WARN:ORBITS[ring].color;
       // Overlapping soft density samples form a volume, not a collection of lines.
       // Samples stay close enough that individual blobs cannot resolve as beads.
       for(const {p,density,width} of rings[ring]){
         if((p.z<0)!==front)continue;
-        plasmaGlow(p.x,p.y,width*1.8,color,(.055+p.near*.045)*density);
-        plasmaGlow(p.x,p.y,width,color,(.075+p.near*.075)*density);
+        const depth=enhanced?.62+p.near*.53:1;
+        plasmaGlow(p.x,p.y,width*1.8,color,(.055+p.near*.045)*density*depth);
+        plasmaGlow(p.x,p.y,width*(enhanced?.69:1),color,(.075+p.near*.075)*density*depth);
+      }
+      if(enhanced){
+        // A travelling filament follows each soft band. No closed stroked ellipse.
+        const points=rings[ring];
+        ctx.globalCompositeOperation='lighter';
+        for(let j=0;j<points.length;j++){
+          const a=points[j].p,b=points[(j+1)%points.length].p;
+          if((a.z<0)!==front)continue;
+          const phase=j/points.length*Math.PI*6-T*.0014*(ring===1?-1:1)+ring;
+          const light=Math.pow(.5+.5*Math.cos(phase),3);
+          const depth=.49+.51*a.near;
+          ctx.lineWidth=(.55+light*.77)*a.scale;
+          ctx.strokeStyle=hexA(color,(.14+.59*light)*depth);
+          ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();
+          // Thin secondary streaks fade back into the plasma on the far side.
+          const intensity=.5+.5*Math.sin(phase+T*.00053+ring);
+          if(intensity>.21){
+            const f=.038*Math.sin(phase*2+ring);
+            const offset=.026+f;
+            ctx.lineWidth=.62*a.scale;
+            ctx.strokeStyle=hexA(color,.43*intensity*depth);
+            ctx.beginPath();
+            ctx.moveTo(a.x+(a.x-cx)*offset,a.y+(a.y-cy)*offset);
+            ctx.lineTo(b.x+(b.x-cx)*offset,b.y+(b.y-cy)*offset);
+            ctx.stroke();
+          }
+        }
+        ctx.globalCompositeOperation='source-over';
       }
       // Just three short-lived sparks per plane, fading before they become noise.
       if(T)for(let j=0;j<3;j++){
@@ -256,8 +336,7 @@
   }
 
   function drawCore3D(T){
-
-    const key = coreFlash > 0.05 ? BAD : absorbedColor;
+    const key = coreFlash > 0.05 ? BAD : warningPulse>.08?WARN:absorbedColor;
 
     // Local glow only: transparent desktop corners stay completely clear.
     const g = ctx.createRadialGradient(cx, cy, R*.6, cx, cy, R*2.5);
@@ -268,6 +347,29 @@
     ctx.beginPath();ctx.arc(cx,cy,R*2.5,0,Math.PI*2);ctx.fill();
 
     const rr = R * (1 + Math.sin(T*.0022)*.02 + absorbPulse*.08);
+    let rendered=false;
+    if(cinematic){
+      try{
+        rendered=gpuCore(ctx,cx,cy,R,T,absorbPulse,Math.max(coreFlash*2,warningPulse),canvasDpr,planes);
+        if(!rendered)gpuCore=null;
+      }catch{gpuCore=null;}
+    }
+    if(!rendered){
+      if(cinematic){
+        cinematic=false;
+        for(const s of srcPts)Object.assign(s,sourcePosition(s.index,T));
+        drawOrbits(T,false);
+      }
+      drawCanvasCore(T,rr,key);
+    }
+    if(absorbPulse>.02){
+      ctx.strokeStyle=hexA(key,absorbPulse*.5);
+      ctx.lineWidth=1.5;
+      ctx.beginPath();ctx.arc(cx,cy,rr*(1.4+(1-absorbPulse)*.9),0,Math.PI*2);ctx.stroke();
+      absorbPulse*=.90;
+    }
+  }
+  function drawCanvasCore(T,rr,key){
     // Opaque spherical body occludes the rear shell and orbit segments.
     // Off-center light, narrow highlight and a deep terminator avoid a flat disc.
     const cg=ctx.createRadialGradient(cx-rr*.36,cy-rr*.40,rr*.015,cx-rr*.12,cy-rr*.12,rr*1.15);
@@ -303,17 +405,16 @@
     }
     ctx.restore();
 
-    // 吸收脉冲
-    if(absorbPulse > 0.02){
-      ctx.strokeStyle = hexA(key, absorbPulse*0.5);
-      ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.arc(cx, cy, rr*(1.4 + (1-absorbPulse)*0.9), 0, Math.PI*2); ctx.stroke();
-      absorbPulse *= 0.90;
-    }
   }
 
   // Each source keeps its color and phase; this motion is ambient, not traffic.
   function sourcePosition(index, T){
+    if(cinematic){
+      const ring=SOURCE_ORBITS[index%SOURCE_ORBITS.length];
+      // Separate additional clients sharing a plane, including the two inner nodes.
+      const phase=[.5,4.46,1.23][ring]+(index>=3?2.4:0)+Math.floor(index/5)*2.97;
+      return scenePoint(ring,phase+T*(.00043+.000037*index)*(ring===1?-1:1));
+    }
     const phase=index*Math.PI*2/SOURCES.length;
     const t=T*(.00016+index*.000019)*(index%2 ? -1 : 1)+phase;
     return orbitPoint(SOURCE_ORBITS[index%SOURCE_ORBITS.length],t);
@@ -322,6 +423,23 @@
     if(!T)return;
     ctx.save();
     for(const s of srcPts){
+      if(cinematic){
+        ctx.globalCompositeOperation='lighter';
+        let prev=s;
+        for(let j=1;j<=45;j++){
+          const p=sourcePosition(s.index,T-j*18);
+          if((p.z<0)===front){
+            const fade=(1-j/46)**2;
+            ctx.lineCap='round';
+            ctx.lineWidth=Math.max(1,R*.04)*p.scale*(.4+fade);
+            ctx.strokeStyle=hexA(s.color,fade*(.19+.27*p.near));
+            ctx.beginPath();ctx.moveTo(prev.x,prev.y);ctx.lineTo(p.x,p.y);ctx.stroke();
+            plasmaGlow(p.x,p.y,R*.125*p.scale,s.color,.075*fade);
+          }
+          prev=p;
+        }
+        continue;
+      }
       for(let j=28;j>0;j--){
         const p=sourcePosition(s.index,T-j*85);
         if((p.z<0)!==front)continue;
@@ -333,7 +451,13 @@
   }
   function drawSource(s, T){
     const col=s.color||ACC, scale=s.scale||1, near=s.near??.5;
-    const radius=5.4*scale*(.84+near*.22);
+    const radius=cinematic?Math.max(3.5,R*.078)*scale*(.78+near*.44):5.4*scale*(.84+near*.22);
+    if(cinematic){
+      ctx.save();ctx.globalCompositeOperation='lighter';
+      plasmaGlow(s.x,s.y,radius*4.2,col,.42);
+      plasmaGlow(s.x,s.y,radius*1.9,col,.6);
+      ctx.restore();
+    }
     ctx.save();
     const halo=ctx.createRadialGradient(s.x,s.y,radius*.6,s.x,s.y,radius*2.6);
     halo.addColorStop(0,hexA(col,.30+near*.18));halo.addColorStop(1,hexA(col,0));
@@ -342,8 +466,14 @@
     const surface=ctx.createRadialGradient(s.x-radius*.36,s.y-radius*.40,radius*.02,
       s.x-radius*.15,s.y-radius*.15,radius*1.17);
     surface.addColorStop(0,'#f6ffff');surface.addColorStop(.13,'#d7f1ff');
-    surface.addColorStop(.38,col);surface.addColorStop(.72,'#172b47');surface.addColorStop(1,'#030715');
-    ctx.globalAlpha=.70+near*.30;
+    surface.addColorStop(.38,col);
+    if(cinematic){
+      surface.addColorStop(.67,'#18213f');surface.addColorStop(.83,hexA(col,.87));
+      surface.addColorStop(1,'#fbfaff');
+    }else{
+      surface.addColorStop(.72,'#172b47');surface.addColorStop(1,'#030715');
+    }
+    ctx.globalAlpha=cinematic?.96:.70+near*.30;
     ctx.fillStyle=surface;ctx.beginPath();ctx.arc(s.x,s.y,radius,0,Math.PI*2);ctx.fill();
     ctx.beginPath();ctx.arc(s.x,s.y,radius,0,Math.PI*2);ctx.clip();
     const rim=ctx.createRadialGradient(s.x+radius*.9,s.y+radius*.3,0,
@@ -355,6 +485,12 @@
     glint.addColorStop(0,'rgba(255,255,255,.85)');glint.addColorStop(1,'rgba(255,255,255,0)');
     ctx.fillStyle=glint;ctx.fillRect(s.x-radius,s.y-radius,radius*2,radius*2);
     ctx.restore();
+    if(cinematic){
+      ctx.save();ctx.globalCompositeOperation='lighter';
+      plasmaGlow(s.x-radius*.28,s.y-radius*.33,radius*.94,col,.43);
+      plasmaGlow(s.x+radius*.34,s.y+radius*.65,radius*.65,col,.63);
+      ctx.restore();
+    }
     ctx.font = '500 9px "JetBrains Mono", Consolas, monospace';
     ctx.fillStyle = 'rgba(140,140,150,.9)';
     ctx.textBaseline = 'middle';
@@ -368,7 +504,7 @@
   function ensureSize(){
     const r = canvas.getBoundingClientRect();
     if(r.width < 4 || r.height < 4) return false;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, enhanced?2.5:2);
     const pw = Math.round(r.width*dpr), ph = Math.round(r.height*dpr);
     // CSS size and DPR can change while backing pixels remain identical.
     if(canvas.width !== pw || canvas.height !== ph || W !== r.width || H !== r.height || canvasDpr !== dpr){
@@ -378,7 +514,7 @@
       canvasDpr = dpr;
       W = r.width; H = r.height;
       cx = W/2; cy = H*(typeof location!=='undefined' && location.pathname==='/orb' ? .43 : .5);
-      R = typeof location!=='undefined' && ['/orb','/overlay'].includes(location.pathname) ? Math.min(W*.15,H*.19) : Math.min(W*0.073, H*0.18);
+      baseR = typeof location!=='undefined' && ['/orb','/overlay'].includes(location.pathname) ? Math.min(W*.15,H*.19) : Math.min(W*0.073, H*0.18);
       srcPts = SOURCES.map(function(s,index){
         return {index,id:s.id,fx:s.fx, fy:s.fy, name:s.name, color:s.color, curve:s.curve, bypass:s.bypass,
                 x:s.fx*W, y:s.fy*H};
@@ -407,14 +543,19 @@
     });
     pending.length=0;particles.length=0;canvasDpr=0;
   };
-  window.guardianVizClear = function(){ pending.length=0; particles.length=0; bursts.length=0; ripples.length=0; };
+  window.guardianVizClear = function(){
+    pending.length=particles.length=bursts.length=ripples.length=0;
+    coreFlash=warningPulse=absorbPulse=0;absorbedColor=CHANNELS[0];
+  };
   function frame(now){
     requestAnimationFrame(frame);
     if(document.hidden) {last=now;return;}
-    const reduced = document.getElementById('motion').value==='off' || matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if(now-lastDraw < (reduced ? 250 : 33)) return;
+    const reduced = motion.value==='off' || matchMedia('(prefers-reduced-motion: reduce)').matches;
+    enhanced=!reduced&&motion.value==='on';
+    ORBITS=enhanced?STAR_ORBITS:CLASSIC_ORBITS;
+    if(now-lastDraw < (reduced ? 250 : motion.value==='lite'?49:33)) return;
     lastDraw=now;
-    if(reduced){pending.length=0;particles.length=0;bursts.length=0;ripples.length=0;}
+    if(reduced)window.guardianVizClear();
     frames++;
     try{
       const dt = Math.min(now - last, 40); last = now;
@@ -430,10 +571,12 @@
       }
 
       const motionTime=reduced ? 0 : now;
+      prepareScene(motionTime);
+      R=cinematic?Math.min(W*.162,cy*.423,baseR*1.16):baseR;
       for(const s of srcPts) Object.assign(s,sourcePosition(s.index,motionTime));
       // Rear source nodes are occluded by the solid core, just like rear orbits.
       drawInterorbitalDust(motionTime,false);
-      drawOrbits(motionTime,false);
+      if(!cinematic)drawOrbits(motionTime,false);
       drawSourceTrails(motionTime,false);
       for(const s of srcPts) if(s.z>=0) drawSource(s,motionTime);
 
@@ -448,11 +591,11 @@
       // 粒子
       for(let i=particles.length-1;i>=0;i--){
         const b = particles[i];
-        b.t += b.speed * dt;
+        b.t += b.speed * dt*(.75+Math.max(0,b.t)*.85);
         if(b.t<0)continue;
 
         for(let k=11;k>=0;k--){
-          const tt = b.t - k*0.012;
+          const tt = b.t - k*.019;
           if(tt < 0) continue;
           if(tt > 1) break;
           const pt = bezierPt(b.p0,b.p1,b.p2,tt);
@@ -465,7 +608,7 @@
         ctx.beginPath(); ctx.arc(pt.x, pt.y, b.size*4.6, 0, Math.PI*2); ctx.fill();
 
         const d = Math.hypot(pt.x-cx, pt.y-cy);
-        const shield = R*2.18;
+        const shield = R*1.15;
         if(!b.bypass && !b.armed && d < shield && b.kind === 'bad'){
           b.armed = true; absorb(pt, BAD, 'bad'); particles.splice(i,1); continue;
         }
@@ -478,7 +621,7 @@
 
       drawCore3D(reduced ? 0 : now);
       drawInterorbitalDust(motionTime,true);
-      drawOrbits(motionTime,true);
+      if(!cinematic)drawOrbits(motionTime,true);
       drawSourceTrails(motionTime,true);
       for(const s of srcPts) if(s.z<0) drawSource(s,motionTime);
 
@@ -498,6 +641,7 @@
       }
 
       coreFlash *= 0.93;
+      warningPulse *= .95;
 
 
       if(frames % 15 === 0 && !errMsg){

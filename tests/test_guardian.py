@@ -482,10 +482,17 @@ class IntegrationTests(unittest.TestCase):
                 self.request('/api/events', headers=headers)
 
     def test_monitor_route_keeps_same_origin_boundary(self):
+        with self.opener.open(self.server.origin+'/deep-space.webp',timeout=5) as response:
+            self.assertEqual(response.headers['Content-Type'],'image/webp')
+            self.assertEqual(response.read()[8:12],b'WEBP')
+        with self.opener.open(self.server.origin+'/orb.js',timeout=5) as response:
+            self.assertIn('javascript',response.headers['Content-Type'])
+            self.assertIn(b'createGuardianCore',response.read())
         for route in ('/monitor','/orb','/overlay'):
             with self.opener.open(self.server.origin+route,timeout=5) as response:
                 html=response.read().decode()
                 self.assertIn('id="monitor-open"',html)
+                self.assertLess(html.index('src="/orb.js"'),html.index('src="/viz.js"'))
                 self.assertIn("frame-ancestors 'none'",response.headers['Content-Security-Policy'])
         request=urllib.request.Request(self.server.origin+'/monitor',headers={'Host':'evil.invalid'})
         with self.assertRaises(urllib.error.HTTPError):self.opener.open(request,timeout=5)

@@ -56,7 +56,8 @@ class PreviewPackageTests(unittest.TestCase):
                          'docs/quick-start.md','docs/preview-packaging.md','docs/opencode-patch-verification.json',
                          'scripts/verify_opencode_patch.py','scripts/verify_claude_local.py','scripts/verify_codex_patch.py',
                          'docs/codex-patch-verification.json',
-                         'web/app.js','web/viz.js','web/index.html','docs/guardian-console.png'):
+                         'web/app.js','web/deep-space.webp','web/orb.js','web/viz.js','web/index.html','docs/guardian-console.png',
+                         'docs/guardian-preview.webp'):
                 self.assertIn(name,archive.namelist())
 
     def test_extra_or_modified_archive_content_rejected(self):

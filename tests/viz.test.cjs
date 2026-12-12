@@ -5,6 +5,48 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 const source = fs.readFileSync('web/viz.js', 'utf8');
 
+test('deep space is the initial selection, classic keeps original orbital angles without WebGL',()=>{
+  const html=fs.readFileSync('web/index.html','utf8');
+  assert.match(html,/id="motion"[^>]*><option value="on">/);
+  let frame,gpu=0;
+  const paths=[];
+  const ctx=new Proxy({}, {get:(_,k)=>k==='createRadialGradient'?()=>({addColorStop(){}}):()=>{},set:()=>true});
+  const motion={value:'classic'},viz={getContext:()=>ctx,getBoundingClientRect:()=>({width:340,height:160})};
+  const window={createGuardianCore(){gpu++;return null;}};
+  vm.runInNewContext(source.replace('function drawCore3D(T){','function drawCore3D(T){record(ORBITS);'),{
+    document:{getElementById:id=>({motion,viz})[id]},window,location:{pathname:'/overlay'},
+    requestAnimationFrame:fn=>frame=fn,matchMedia:()=>({matches:false}),performance:{now:()=>0},record:rows=>paths.push(...rows.map(r=>r.angle))
+  });
+  frame(100);assert.equal(gpu,0);assert.deepEqual(paths,[-.30,-.78,.48]);
+});
+
+test('motion modes avoid GPU work when disabled and a lost GPU falls back once',()=>{
+  let frame,clock=0,created=0,draws=0,canvasDraws=0,lost=false,storage;
+  const ctx=new Proxy({}, {get:(_,key)=>key==='createRadialGradient'?()=>({addColorStop(){}}):()=>{},set:()=>true});
+  const motion={value:'on'};
+  const viz={getContext:()=>ctx,getBoundingClientRect:()=>({width:340,height:220})};
+  const window={
+    addEventListener:(kind,handler)=>{if(kind==='storage')storage=handler;},
+    localStorage:{getItem:()=> 'lite'},
+    createGuardianCore(){created++;return ()=>{draws++;return !lost;};}
+  };
+  vm.runInNewContext(source.replace('function drawCanvasCore(T,rr,key){','function drawCanvasCore(T,rr,key){fallback();')
+    .replace('}catch(ex){','}catch(ex){throw ex;'),{
+    document:{getElementById:id=>({motion,viz})[id]},window,location:{pathname:'/overlay'},
+    requestAnimationFrame:fn=>frame=fn,matchMedia:()=>({matches:false}),performance:{now:()=>clock},
+    fallback:()=>canvasDraws++
+  });
+  const tick=()=>frame(clock+=300);
+  tick();assert.equal(created,0);assert.equal(canvasDraws,1);
+  storage({key:'guardian-orb-motion-v2',newValue:'on'});
+  tick();assert.equal(draws,1);assert.equal(canvasDraws,1);
+  storage({key:'guardian-orb-motion-v2',newValue:'off'});
+  tick();assert.equal(draws,1);assert.equal(canvasDraws,2);
+  motion.value='classic';tick();assert.equal(draws,1);assert.equal(canvasDraws,3);
+  motion.value='on';lost=true;tick();tick();
+  assert.equal(created,1);assert.equal(draws,2);assert.equal(canvasDraws,5);
+});
+
 test('front and rear plasma share one geometry sample set and resize invalidates frozen geometry',()=>{
   let frame,clock=0,width=340,samples=0;
   const ctx=new Proxy({}, {get:(_,key)=>key==='createRadialGradient'?()=>({addColorStop(){}}):()=>{},set:()=>true});
@@ -148,4 +190,39 @@ test('dynamic sources emit by identity and unknown sources never borrow a node',
  window.guardianVizSources(rows.slice().reverse());frame(clock+=34);
  window.guardianVizPush({sourceId:'qoder-hook',kind:'ok'});frame(clock+=34);
  assert.equal(emissions.length,24);assert.ok(emissions.every(e=>e.id==='qoder-hook'));
+});
+
+
+test('live emitters follow the same tilted planes as the shader across size and time',()=>{
+  let frame,scene,width=340,height=160,draws=0;
+  const nodes=[];
+  const ctx=new Proxy({}, {get:(_,k)=>k==='createRadialGradient'?()=>({addColorStop(){}}):()=>{},set:()=>true});
+  const motion={value:'on'};
+  const viz={getContext:()=>ctx,getBoundingClientRect:()=>({width,height})};
+  const window={devicePixelRatio:2,createGuardianCore:()=>(
+    (ctx,x,y,r,t,pulse,risk,dpr,planes)=>{
+      scene={x,y,r,planes:[...planes]};draws++;return true;
+    })};
+  vm.runInNewContext(source.replace('function drawSource(s, T){','function drawSource(s, T){capture({...s});')
+    .replace('}catch(ex){','}catch(ex){throw ex;'),{
+    window,document:{getElementById:id=>({motion,viz})[id]},location:{pathname:'/overlay'},
+    requestAnimationFrame:fn=>frame=fn,matchMedia:()=>({matches:false}),performance:{now:()=>0},
+    capture:s=>nodes.push(s)
+  });
+  for(let i=1;i<=40;i++){
+    if(i===20){width=540;height=345;}
+    frame(i*500);
+    assert.equal(draws,i);
+    assert.equal(nodes.length,5);
+    const {x,y,r,planes}=scene;
+    for(const node of nodes.splice(0)){
+      const j=4*[0,1,2,1,0][node.index];
+      const [c,s,ell,radius]=planes.slice(j,j+4);
+      const u=(node.x-x)/r,v=(node.y-y)/r;
+      const px=c*u+s*v,py=c*v-s*u;
+      const projection=1+py*Math.sqrt(1-ell*ell)/ell*.055;
+      assert.ok(Math.abs(Math.hypot(px,py/ell)/projection-radius)<1e-5);
+      assert.ok(node.x>0&&node.x<width&&node.y>0&&node.y<height);
+    }
+  }
 });

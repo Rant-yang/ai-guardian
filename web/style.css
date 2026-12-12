@@ -320,13 +320,13 @@ body:not(.compact-monitor) #connection-manager summary{color:var(--cyan)}
 body:not(.compact-monitor) .center{overflow:auto}
 body:not(.compact-monitor) .coreband{
   order:-1;flex:0 0 clamp(196px,30vh,354px);min-height:0;border:0;border-bottom:1px solid var(--line);
-  background:radial-gradient(ellipse at 52% 58%,#3c297859,transparent 52%),
-    radial-gradient(ellipse at 40% 40%,#075e8347,transparent 56%),#070e1a;
+  background:linear-gradient(90deg,#060d1bf0,transparent 36%,transparent 64%,#060d1bf0),
+    radial-gradient(ellipse at center,#26205544,transparent 65%),
+    #070e1a url("deep-space.webp") center/cover no-repeat;
 }
 body:not(.compact-monitor) .coreband::before{
   content:"";position:absolute;inset:0;pointer-events:none;
-  background:linear-gradient(#80c2ff0e 1px,transparent 1px),linear-gradient(90deg,#80c2ff0e 1px,transparent 1px);
-  background-size:32px 32px;mask-image:linear-gradient(90deg,#000,transparent 50%,#000);
+  background:linear-gradient(180deg,#050c1ac9,transparent 25%,transparent 80%,#040917a1);
 }
 body:not(.compact-monitor) .corehead{position:absolute;inset:0 0 auto;z-index:3;font-size:13px;letter-spacing:.08em;padding:12px 18px}
 body:not(.compact-monitor) #motion{font-size:12px;min-height:28px;padding:4px 7px;background:#101c2b}
