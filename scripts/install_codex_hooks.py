@@ -30,6 +30,7 @@ def manage(home,action,*,target_path=None):
     original=copy.deepcopy(data)
     command=hook_command()
     conflicts=hook_conflicts(data,('PreToolUse','PostToolUse'),{command})
+    if action=='install' and data.get('disableAllHooks') is True:raise ValueError('Hooks disabled by client configuration')
     if action=='install' and conflicts:raise ValueError('Guardian hook execution settings changed; review configuration')
     installed=[]
     for event in ('PreToolUse','PostToolUse'):
@@ -55,6 +56,7 @@ def manage(home,action,*,target_path=None):
     if action in ('install','uninstall') and data!=original:
         atomic_change(path,before,(json.dumps(data,ensure_ascii=False,indent=2)+'\n').encode())
     return {'installed':all(installed) if action=='status' else action=='install',
+            'hooks_disabled':data.get('disableAllHooks') is True,
             'warnings':external_hook_warnings(data,{command}),
             'conflict':bool(conflicts),'configuration_issues':conflicts,
             'partial':any(installed) and not all(installed) if action=='status' else False,

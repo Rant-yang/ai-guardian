@@ -71,6 +71,27 @@ class ResponseFailures(unittest.TestCase):
                 decision=out.get('decision') if client=='gemini' else out.get('hookSpecificOutput',{}).get('permissionDecision')
                 self.assertEqual(decision,'deny')
 
+    def test_unavailable_service_keeps_each_command_client_in_its_saved_mode(self):
+        with socket.socket() as unavailable:
+            unavailable.bind(('127.0.0.1',0))
+            for client in ('claude','gemini','qoder','codex'):
+                command=[sys.executable,str(ROOT/'guardian'/('codex_hook.py' if client=='codex' else 'hook.py')),
+                         '--port',str(unavailable.getsockname()[1]),'--token-file',str(self.home/'token')]
+                if client!='codex':command+=['--client',client]
+                event=dict(hook_event_name='BeforeTool' if client=='gemini' else 'PreToolUse',session_id='offline',
+                           tool_use_id='fixture',tool_name='Read',tool_input={'file_path':'README.md'})
+                modes=self.home/'runtime-modes.json'
+                for mode in ('observe','protect','observe'):
+                    with self.subTest(client=client,mode=mode):
+                        modes.write_text(json.dumps({client+'-hook':mode}),encoding='utf-8')
+                        result=subprocess.run(command,input=json.dumps(event).encode(),capture_output=True,timeout=8,check=True)
+                        output=json.loads(result.stdout)
+                        decision=output.get('decision') if client=='gemini' else output.get('hookSpecificOutput',{}).get('permissionDecision')
+                        if mode=='observe':
+                            self.assertIsNone(decision)
+                            self.assertIn('systemMessage',output)
+                        else:self.assertEqual(decision,'deny')
+
     def test_offline_default_and_observation_do_not_block_but_explicit_protection_does(self):
         # Bound, non-listening socket: no Guardian server or actual file operation.
         with socket.socket() as unavailable:

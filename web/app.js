@@ -31,7 +31,7 @@ function localModelLabel(model){
   const size=Number.isFinite(model.size)&&model.size>0?' · 文件 '+(model.size/(1024**3)).toFixed(1)+' GiB':'';
   return model.name+' · '+model.port+size;
 }
-let clientAdapters={qoder:'qoder-hook',claude:'claude-hook',opencode:'opencode-plugin',gemini:'gemini-hook','codex-native':'codex-hook'};
+let clientAdapters={pi:'pi-extension',qoder:'qoder-hook',claude:'claude-hook',opencode:'opencode-plugin',gemini:'gemini-hook','codex-native':'codex-hook'};
 let adapterCatalog=null,adapterCatalogSignature='';
 function applyAdapterCatalog(rows){
   if(!Array.isArray(rows)||!rows.length||rows.length>32)return;
@@ -62,6 +62,7 @@ async function beginConnectionChecks(clients){
   const baseline=await api('/api/overview');
   if(!baseline.generated_at||!baseline.service_started_at)throw Error('服务未提供验证时间，请重新连接');
   if(replay||privacyMode)throw Error('页面状态已变化，请退出历史回放或录屏隐私模式后重新验证');
+  applyAdapterCatalog(baseline.adapter_catalog);
   for(const client of clients){
     const id=client==='codex'?'codex-native':client;
     if(clientAdapters[id])connectionChecks.set(id,{started:baseline.generated_at,service:baseline.service_started_at,adapter:clientAdapters[id]});
@@ -79,16 +80,10 @@ async function refreshIntegrations(rows) {
   for(const row of rows) {
     const box=node('div','appitem','');box.append(node('strong','',row.name),node('div','note',row.error||row.coverage));
     const status=node('div','note','');status.id='diagnostic-'+row.id;box.append(status);
-    const button=node('button','btn',row.outdated?'更新接入':row.installed?'已启用 · 停用':'启用全局接入');
-    button.disabled=!!(row.read_only||row.error||row.conflict);
-    if(row.read_only)button.textContent=row.installed?'已配置 · 在扫描向导中管理':'未接入 · 在扫描向导中管理';
-    button.onclick=async()=>{
-      button.disabled=true;
-      try{await api('/api/integrations',{client:row.id,action:row.installed&&!row.outdated?'uninstall':'install'});integrationSnapshot='';await refresh();$('result').textContent='接入配置已更新，请重启对应客户端使变更生效。';}
-      catch(error){$('result').textContent=error.message+'，配置可能存在冲突；请保留现有配置。';button.disabled=false;}
-    };box.append(button);
+    // All configuration changes go through the same preview, including removal.
+    box.append(node('span','note',row.installed?'已配置 · 在扫描向导中管理':'未接入 · 在扫描向导中管理'));
     if(clientAdapters[row.id]){
-      const verify=node('button','btn','验证普通对话接入');verify.disabled=!row.installed||!!row.error||!!row.conflict;
+      const verify=node('button','btn','验证普通对话接入');verify.disabled=!row.installed||!!row.error||!!row.conflict||!!row.partial||!!row.outdated;
       verify.onclick=async()=>{
         verify.disabled=true;
         try{
@@ -183,6 +178,23 @@ async function api(path, data, timeout=5000) {
   if(!response.ok){
     let problem;try{problem=await response.json();}catch{}
     const error=Error(response.status===401||response.status===403?'连接认证已失效：请点击本机重连，或重新双击 Guardian.vbs':'服务请求失败（'+response.status+'）');
+    if(path.startsWith('/api/onboarding/')&&response.status===409){
+      const messages=new Map([
+        ['hooks_disabled','客户端已禁用所有钩子。Guardian 保留该设置，未写入。可取消勾选此客户端后继续。'],
+        ['config_conflict','配置存在冲突或旧版入口。请核对已有接入，或取消勾选此客户端后继续。'],
+        ['config_unreadable','配置无法安全读取。请核对文件格式、权限和路径，或取消勾选此客户端后继续。'],
+        ['other_installation','检测到其他 Guardian 安装目录的入口。请先从原目录撤销接入。'],
+        ['config_changed','预览后配置有变，未写入。请重新预览。'],
+        ['mode_changed','接入模式已变化，未写入。请重新预览并核对模式。'],
+        ['protect_ack_required','请重新预览并确认严格保护的离线影响。'],
+        ['plan_expired','计划已过期或已使用，请重新预览。'],
+        ['plan_capacity','待确认的预览较多，请稍后重新预览。']
+      ]);
+      if(messages.has(problem?.code)){
+        error.message=messages.get(problem.code);
+        error.planClient=problem.client;
+      }
+    }
     if(problem?.code==='storage_unavailable'&&['write_failed','restart_required'].includes(problem.storage_status))error.storageStatus=problem.storage_status;
     throw error;
   }
@@ -336,7 +348,13 @@ async function refresh() {
     renderSessions(overview.sessions);
     if(seen.size>4000){seen.clear();next.forEach(e=>seen.add(noticeKey(e)));}
     const value=JSON.stringify(next);if(value!==snapshot){snapshot=value;events=next;render();const active=events.find(e=>e.event_id===selected);if(active&&!replay)details(active);}if(replay)replayStatus();
-  }catch(error){delete $('client-overview').dataset.signature;$('client-overview').replaceChildren(node('p','note','后台连接中断，当前客户端状态未确认。'));modeSnapshot='';for(const el of $('mode-controls').querySelectorAll('button,select'))el.disabled=true;integrationSnapshot='';for(const el of $('integration-controls').querySelectorAll('button'))el.disabled=true;for(const client of [...Object.keys(clientAdapters),'codex']){const label=$('diagnostic-'+client);if(label)label.textContent='服务离线 · 状态待刷新';}failureCount++;nextRefreshAt=Date.now()+Math.min(1500*2**Math.min(failureCount,5),30000);connected=false;document.body.classList.add('overlay-offline');$('overlay-health').textContent='服务断开';$('overlay-health').title='当前监控未确认，正在重连';if(!replay)window.guardianVizClear?.();$('state-opencode-plugin').textContent='连接状态未知';$('state-opencode-plugin').className='chip half';$('status').classList.add('offline');$('connection').textContent='连接中断';$('monitor-status').textContent='连接中断 · 以下为历史记录，当前动作未确认';$('sync').textContent='数据已停止更新';$('demo').disabled=true;$('ollama-demo').disabled=true;$('result').textContent=error.message+'。正在自动重连；也可双击桌面 Guardian。';$('login').hidden=false;if(error.storageStatus)renderStorage({status:error.storageStatus});}
+  }catch(error){
+    if(connected&&!compactMode&&!onboardingApplying){
+      discoveryGeneration++;
+      $('discovery-results').replaceChildren();
+      $('scan-agents').disabled=false;
+    }
+    delete $('client-overview').dataset.signature;$('client-overview').replaceChildren(node('p','note','后台连接中断，当前客户端状态未确认。'));modeSnapshot='';for(const el of $('mode-controls').querySelectorAll('button,select'))el.disabled=true;integrationSnapshot='';for(const el of $('integration-controls').querySelectorAll('button'))el.disabled=true;for(const client of [...Object.keys(clientAdapters),'codex']){const label=$('diagnostic-'+client);if(label)label.textContent='服务离线 · 状态待刷新';}failureCount++;nextRefreshAt=Date.now()+Math.min(1500*2**Math.min(failureCount,5),30000);connected=false;document.body.classList.add('overlay-offline');$('overlay-health').textContent='服务断开';$('overlay-health').title='当前监控未确认，正在重连';if(!replay)window.guardianVizClear?.();$('state-opencode-plugin').textContent='连接状态未知';$('state-opencode-plugin').className='chip half';$('status').classList.add('offline');$('connection').textContent='连接中断';$('monitor-status').textContent='连接中断 · 以下为历史记录，当前动作未确认';$('sync').textContent='数据已停止更新';$('demo').disabled=true;$('ollama-demo').disabled=true;$('result').textContent=error.message+'。正在自动重连；也可双击桌面 Guardian。';$('login').hidden=false;if(error.storageStatus)renderStorage({status:error.storageStatus});}
   finally{pending=false;if(!connected&&latestOverview)renderConnectionChecks(latestOverview);if(replay)replayStatus();}
 }
 $('login').onsubmit=async event=>{event.preventDefault();token=$('token').value.trim();await refresh();if(connected){$('token').value='';$('login').hidden=true;}};
@@ -493,7 +511,7 @@ function renderClientOverview(rows){
 }
 function renderConnectionChecks(overview){
   const host=$('connection-verification');host.replaceChildren();
-  if(!connectionChecks.size)return;
+  if(!connectionChecks.size||privacyMode)return;
   host.append(node('p','note','验证提示词：请只读取当前项目的 README 文件并概括内容，不修改文件、不运行命令、不访问网络。请在你选择的客户端普通对话中发送；这里不会自动发送。'));
   const copyPrompt=node('button','btn','复制验证提示词');
   copyPrompt.disabled=privacyMode||!!replay||!connected;
@@ -506,7 +524,7 @@ function renderConnectionChecks(overview){
     }catch(error){$('result').textContent='未能写入剪贴板，请手动选择上面的验证提示词复制。';}
   };
   host.append(copyPrompt);
-  host.append(node('p','note','本轮只接收开始后两分钟内的新读取检查；这里只核对该客户端上报的动作，不证明其所有窗口或所有工具均受保护。'));
+  host.append(node('p','note','两分钟内核对 README 或试用文件 sample.txt。只能比对文件名，请核对会话和时间，其他窗口需单独验证。'));
   for(const [client,check] of connectionChecks){
     const box=node('div','appitem','');box.append(node('strong','',sourceName({source_adapter:check.adapter})));
     let message;
@@ -520,7 +538,12 @@ function renderConnectionChecks(overview){
         if(!check.eventId&&!check.expired){
           const deadline=Date.parse(check.started)+120000;
           const candidates=overview.events.filter(e=>!e.is_demo&&(e.source_adapter||e.adapter_id)===check.adapter&&Date.parse(e.occurred_at)>Date.parse(check.started)&&Date.parse(e.occurred_at)<=deadline);
-          const reads=candidates.filter(e=>e.rule_coverage?.canonical_tool==='Read'||['Read','read','read_file'].includes(e.tool_name));
+          const readTools=candidates.filter(e=>e.rule_coverage?.canonical_tool==='Read'||['Read','read','read_file'].includes(e.tool_name));
+          const reads=readTools.filter(e=>{
+            const targets=e.action_preview?.targets;
+            return Array.isArray(targets)&&targets.length===1&&typeof targets[0]==='string'&&
+              /^(?:readme(?:\.(?:md|mdx|txt|rst|markdown|adoc))?|sample\.txt)$/i.test(targets[0]);
+          });
           const sessions=new Map();for(const row of reads)if(!sessions.has(sessionKey(row)))sessions.set(sessionKey(row),row);
           const candidate=reads[0];
           if(sessions.size>1||(check.needsSessionChoice&&sessions.size)){
@@ -539,7 +562,20 @@ function renderConnectionChecks(overview){
           }
           else if(candidate)check.eventId=candidate.event_id;
           else if(Date.parse(overview.generated_at)>deadline){check.expired=true;}
-          else message=candidates.length?'已收到其他工具动作；请按提示读取项目 README，以验证读取与回执。':'等待新的读取动作；请重启已配置客户端、完成原生信任提示，再发送上面的提示词。';
+          else if(readTools.length)message='收到读取，但文件名不匹配或不可见。请使用客户端的文件读取工具打开 README 或 sample.txt。';
+          else if(candidates.length){
+            const terminal=candidates.find(e=>e.rule_coverage?.canonical_tool==='Bash'||['exec_command','shell_command','shell','Bash'].includes(e.tool_name));
+            const evidence=terminal||candidates[0];
+            message=(terminal?'已收到终端工具上报':'已收到其他工具动作')+'，无法据此确认读取了指定文件。请按会话和时间核对，无需重复接入。';
+            const inspect=node('button','btn','核对工具上报 · '+sessionLabel(evidence)+' · '+new Date(evidence.occurred_at).toLocaleTimeString());
+            inspect.disabled=!!replay;
+            inspect.onclick=()=>{
+              if(replay||privacyMode||!connected||check.eventId||connectionChecks.get(client)!==check||latestOverview?.service_started_at!==check.service)return;
+              requestedEvent=evidence.event_id;focusRequestedEvent();
+            };
+            box.append(inspect);
+          }
+          else message='等待新的读取动作；请重启已配置客户端、完成原生信任提示，再发送上面的提示词。';
         }
         if(check.expired)message='两分钟内没有收到匹配读取，本轮验证已结束；请核对客户端信任和接入状态，再重新开始。';
         if(check.eventId){
@@ -548,7 +584,11 @@ function renderConnectionChecks(overview){
           else{
             const states={tool_returned:'这次读取的检查与工具返回回执均已收到；未核验内容是否正确。',succeeded:'这次读取的检查与客户端成功回执均已收到。',failed:'这次读取已收到检查，但客户端报告执行失败；请查看详情。',blocked:'这次读取已收到检查，但调用被停止；请核对判定与客户端提示。'};
             message=diagnostic?.receipt_supported===false?'这次读取的执行前检查已收到；该适配不支持关联执行回执，请在原客户端确认结果。':states[event.execution_state]||'已收到这次读取检查，等待同一动作的执行回执。';
+            if(!states[event.execution_state]&&diagnostic?.receipt_supported!==false&&Date.parse(overview.generated_at)>Date.parse(event.occurred_at)+30000){
+              message='已收到读取检查，超过 30 秒未收到同一动作的回执。请在客户端核对执行结果。';
+            }
             if(diagnostic?.configured_mode&&event.mode!==diagnostic.configured_mode)message+=' 当前设置模式尚未由本次动作确认，请重新验证。';
+            message+=' '+event.action_preview.targets[0]+' · '+new Date(event.occurred_at).toLocaleTimeString()+'。';
             message+=' 实际模式：'+(event.mode==='protect'?'保护':'观察')+'；会话：'+event.session_id.slice(0,8)+'。';
             const detail=node('button','btn','查看本次验证动作');detail.disabled=!!replay;
             detail.onclick=()=>{if(replay)return;requestedEvent=check.eventId;focusRequestedEvent();};box.append(detail);
@@ -557,6 +597,17 @@ function renderConnectionChecks(overview){
       }
     }
     box.append(node('p','note',message));
+    if(connected&&!replay&&(check.expired||check.eventId||check.service!==overview.service_started_at)){
+      const retry=node('button','btn','重新验证');
+      retry.onclick=async()=>{
+        if(privacyMode||!connected||replay||retry.disabled||connectionChecks.get(client)!==check)return;
+        retry.disabled=true;
+        try{await beginConnectionChecks([client]);}
+        catch(error){$('result').textContent='无法重新验证 · '+error.message;}
+        finally{retry.disabled=false;}
+      };
+      box.append(retry);
+    }
     const clear=node('button','btn','结束本轮验证');clear.onclick=()=>{connectionChecks.delete(client);renderConnectionChecks(latestOverview||overview);};box.append(clear);host.append(box);
   }
 }
@@ -748,33 +799,81 @@ $('scan-agents').onclick=async()=>{
   try{
     const report=await api('/api/discovery');
     if(!current())return;
-    host.replaceChildren(node('p','note',report.message));
+    const intro=node('div','scan-intro','');
+    const selectable=r=>r.integration_available===true&&!!(r.detected||r.config_present);
+    const eligible=report.clients.filter(selectable);
+    intro.append(node('strong','',eligible.length?'可选 '+eligible.length+' 个客户端':'没有可直接接入的客户端'),
+      node('p','note',eligible.length?'勾选后预览，确认才写入。':'请展开其他结果，核对安装位置和支持范围。'));
+    for(const warning of report.scan_warnings||[])intro.append(node('p','note',warning));
+    host.replaceChildren(intro);
     const selectedClients=new Map(),clientChecks=new Map();let selectionVersion=0;
+    const refreshBadge=(client,state)=>{
+      const badge=clientChecks.get(client)?.badge;
+      if(!badge)return;
+      const labels={configured:'已配置 · 待验证',preserved:'已配置 · 可验证或撤销',removed:'已撤销 · 请重启客户端',failed:'配置未变更 · 请核对',uncertain:'配置变更待核对',attention:'已有配置需核对'};
+      badge.textContent=labels[state]||'';
+      badge.hidden=!badge.textContent;
+      badge.className=['attention','uncertain','failed'].includes(state)?'scan-caution':'scan-ready';
+    };
+    const unavailable=node('details','scan-more','');
+    const more=node('summary','','');unavailable.append(more);
+    let hiddenCount=0;
+    const describe=error=>(selectedClients.get(error.planClient)?selectedClients.get(error.planClient)+' · ':'')+error.message;
     const planHost=node('div','onboarding-plan','');
-    const summary=node('p','note','勾选客户端后先预览变更；只有确认计划后才会写入接入配置。');
+    const summary=node('p','note','请选择客户端。');
     for(const row of report.clients){
-      const box=node('div','appitem',''),label=node('label','',''),check=node('input','','');
-      check.type='checkbox';check.disabled=row.integration_available!==true||!(row.detected||row.config_present);
-      clientChecks.set(row.id,{check,name:row.name});
+      const box=node('div','appitem scan-client',''),label=node('label','',''),check=node('input','','');
+      const info=node('details','scan-info','');
+      info.append(node('summary','','路径与能力'));
+      check.type='checkbox';check.disabled=!selectable(row);
+      const badge=node('span','','');
+      clientChecks.set(row.id,{check,name:row.name,badge});
       check.onchange=()=>{if(!current()||onboardingApplying||check.disabled)return;selectionVersion++;planHost.replaceChildren();if(check.checked)selectedClients.set(row.id,row.name);else selectedClients.delete(row.id);
-        summary.textContent=selectedClients.size?'已选择：'+[...selectedClients.values()].join('、')+'。尚未启用接入，请先预览变更。':'尚未选择客户端。';};
+        summary.textContent=selectedClients.size?'已选 '+[...selectedClients.values()].join('、')+' · 待预览':'尚未选择客户端。';};
       label.append(check,node('strong','',row.name));box.append(label);
-      box.append(node('div','note',({found:'发现可执行入口',config_only:'仅有配置线索',not_found:'固定位置未发现',unreadable:'检测受限',manual_verification:'需单独验证'}[row.state]||row.state)+' · '+row.coverage));
+      const id=row.id==='codex'?'codex-native':row.id;
+      const status=latestOverview?.integrations?.find(item=>item.id===id);
+      box.append(badge);
+      refreshBadge(row.id,status?.conflict||status?.error||status?.partial||status?.outdated?'attention':status?.installed?'preserved':'');
+      if(row.state==='config_only')box.append(node('span','scan-caution','未找到程序，请核对是否仍在使用'));
+      if(row.scan_limited)box.append(node('span','scan-caution','部分位置未能检查'));
+      if(!check.disabled&&row.coverage?.includes('实验'))box.append(node('span','scan-caution','实验适配'));
+      const description=check.disabled?box:info;
+      description.append(node('div','note',({found:'发现可执行入口',config_only:'仅有配置线索',not_found:'固定位置未发现',unreadable:'检测受限',manual_verification:'需单独验证'}[row.state]||row.state)+' · '+row.coverage));
       const evidence=new Map((row.discovery_evidence||[]).map(item=>[item.path,item]));
-      for(const path of row.paths){const hint=evidence.get(path);box.append(node('div','note',path+(hint?' · '+hint.source+' / '+hint.command:'')));}
-      for(const path of row.config_paths||[])box.append(node('div','note','配置线索：'+path));
-      for(const scope of row.configuration_scopes||[])box.append(node('div','note','接入范围：'+scope.runtime+' · 当前用户 · '+scope.configuration_path+'（尚未绑定运行实例）'));
-      if(row.configuration_source&&row.configuration_source!=='default')box.append(node('div','note','配置目录来源：'+row.configuration_source+'；仅代表守卫当前进程可见的环境'));
+      for(const path of row.paths){const hint=evidence.get(path);info.append(node('div','note',path+(hint?' · '+hint.source+' / '+hint.command:'')));}
+      for(const path of row.config_paths||[])info.append(node('div','note','配置线索：'+path));
+      for(const scope of row.configuration_scopes||[])info.append(node('div','note','接入范围：'+scope.runtime+' · 当前用户 · '+scope.configuration_path+'（尚未绑定运行实例）'));
+      if(row.configuration_source&&row.configuration_source!=='default')info.append(node('div','note','配置目录来源：'+row.configuration_source+'；仅代表守卫当前进程可见的环境'));
       if(row.capabilities?.precheck){
         const cap=row.capabilities;
-        box.append(node('div','note','适配器能力：执行前检查'+(cap.receipt?'、执行回执':'；暂不支持关联回执')+(cap.approval==='native_confirmation'?'；使用客户端原生确认':cap.approval==='retry_required'?'；授权后需重新发起动作':'')+'。能力声明不等于本机已验证。'));
+        info.append(node('div','note','适配器能力：执行前检查'+(cap.receipt?'、执行回执':'；暂不支持关联回执')+(cap.approval==='native_confirmation'?'；使用客户端原生确认':cap.approval==='retry_required'?'；授权后需重新发起动作':'')+'。能力声明不等于本机已验证。'));
       }
-      if(row.note)box.append(node('div','note',row.note));
-      host.append(box);
+      if(row.note)info.append(node('div','note',row.note));
+      box.append(info);
+      if(check.disabled){unavailable.append(box);hiddenCount++;}
+      else host.append(box);
     }
+    if(hiddenCount){
+      more.textContent='其他扫描结果（'+hiddenCount+'）';
+      unavailable.append(node('p','note',report.message||'只有已适配且有安装线索的客户端可接入。'));
+      host.append(unavailable);
+    }
+    if(!eligible.length)return;
     host.append(summary);
+    function verificationButton(ids,version){
+      const verify=node('button','btn primary','检查接入是否生效');
+      verify.onclick=async()=>{
+        if(!current()||version!==selectionVersion||verify.disabled||onboardingApplying)return;
+        verify.disabled=true;
+        try{await beginConnectionChecks(ids);}
+        catch(error){if(current())summary.textContent='无法开始接入验证 · '+error.message;}
+        finally{verify.disabled=false;}
+      };
+      return verify;
+    }
     for(const [action,label] of [['install','预览全局接入'],['uninstall','预览撤销接入']]){
-      const preview=node('button','btn',label);
+      const preview=node('button',action==='install'?'btn primary':'btn',label);
       preview.onclick=async()=>{
         if(!current()||onboardingApplying)return;
         if(!selectedClients.size){summary.textContent='请先勾选客户端。';return;}
@@ -783,24 +882,60 @@ $('scan-agents').onclick=async()=>{
           const plan=await api('/api/onboarding/plan',{clients:[...selectedClients.keys()],action});
           if(!current()||version!==selectionVersion)return;
           const expiresAt=Date.now()+Math.min(300,Math.max(0,Number(plan.expires_in??300)))*1000;
-          summary.textContent='请核对下方路径和变更；预览最多 5 分钟有效，确认后才写入配置。';
+          summary.textContent='核对以下变更，5 分钟内确认有效。';
+          const strict=action==='install'&&plan.clients.some(item=>item.configured_mode==='protect'&&item.change_kind!=='keep');
+          const needsBackup=plan.clients.some(item=>item.backup);
+          const unchanged=plan.clients.length>0&&plan.clients.every(item=>item.change_kind==='keep');
           planHost.replaceChildren(node('p','note',plan.note));
           for(const item of plan.clients){
-            planHost.append(node('p','note',item.name+' · '+item.change+'：'+item.path+(item.requires_trust?'；需在客户端完成适用的信任确认':'')));
-            for(const warning of item.warnings||[])planHost.append(node('p','note',warning));
+            const card=node('div','change-card','');
+            card.append(node('strong','',item.name+' · '+item.change),node('code','',item.path));
+            if(action==='install'){
+              if(item.configured_mode==='protect')card.append(node('p','scan-caution','严格保护 · 后台失联也可能阻断读写'));
+              if(item.configured_mode==='observe')card.append(node('p','scan-ready','陪伴观察 · 只提示，客户端权限照常生效'));
+              if(item.requires_trust&&item.change_kind!=='keep')card.append(node('p','note','请在客户端核对钩子信任提示。'));
+            }
+            for(const warning of item.warnings||[])card.append(node('p','scan-caution',warning));
+            planHost.append(card);
           }
-          const confirm=node('button','btn primary',action==='install'?'确认备份并接入':'确认仅撤销 Guardian 接入');
-          const cancel=node('button','btn','取消');cancel.onclick=()=>{selectionVersion++;planHost.replaceChildren();};
+          if(action==='install'&&!unchanged&&plan.clients.some(item=>item.change_kind)){
+            planHost.append(node('p','note','接入后，工具参数会发给本机 Guardian 检查。请保留安装目录，移走前先撤销。'));
+          }
+          if(needsBackup)planHost.append(node('p','note','改写已有配置前会在原目录备份。备份可能包含原配置中的私密信息，请勿分享。'));
+          const consent=node('input','','');consent.type='checkbox';consent.checked=false;
+          if(strict&&!unchanged){
+            const line=node('label','scan-caution','');
+            line.append(consent,node('span','','我了解严格保护可能中断工作。只想监控时，请先在下方「真实客户端模式」保存陪伴观察，再重新预览。'));
+            planHost.append(line);
+          }
+          const confirmText=action==='uninstall'?'确认仅撤销 Guardian 接入':needsBackup?'确认备份并接入':'确认接入';
+          const confirm=node('button','btn primary',confirmText);
+          confirm.disabled=strict;
+          consent.onchange=()=>{if(!onboardingApplying)confirm.disabled=!consent.checked;};
+          const cancel=node('button','btn','取消');cancel.onclick=()=>{selectionVersion++;planHost.replaceChildren();summary.textContent='预览已取消，未更改配置。';};
+          if(unchanged){
+            summary.textContent='本次无需修改配置。';
+            for(const id of selectedClients.keys())refreshBadge(id,action==='install'?'preserved':'');
+            const text=action==='install'?'已有接入，无需重复写入。请在对应客户端完成加载和信任确认。':'所选客户端没有需要撤销的接入。';
+            planHost.append(node('p','note',text));
+            if(action==='install')planHost.append(verificationButton([...selectedClients.keys()],version));
+            planHost.append(cancel);
+            planHost.scrollIntoView?.({block:'nearest'});
+            return;
+          }
           confirm.onclick=async()=>{
-            if(!current()||version!==selectionVersion||confirm.disabled||onboardingApplying)return;
+            if(!current()||version!==selectionVersion||confirm.disabled||onboardingApplying||(strict&&!consent.checked))return;
             if(Date.now()>=expiresAt){planHost.replaceChildren(node('p','note','预览已过期，未写入配置。请重新预览后确认。'));return;}
-            confirm.disabled=true;cancel.disabled=true;onboardingApplying=true;button.disabled=true;
+            confirm.disabled=true;cancel.disabled=true;consent.disabled=true;onboardingApplying=true;button.disabled=true;
             for(const {check} of clientChecks.values()){check.wasDisabled=check.disabled;check.disabled=true;}
             try{
-              const result=await api('/api/onboarding/apply',{plan_id:plan.plan_id,confirmed:true});
+              const result=await api('/api/onboarding/apply',{plan_id:plan.plan_id,confirmed:true,...(strict?{protect_ack:true}:{})});
               if(!current())return;
+              summary.textContent=action==='install'?'接入结果 · 仍需验证真实动作':'撤销结果 · 请重新打开客户端';
               planHost.replaceChildren();
               for(const item of result.results){
+                refreshBadge(item.id,action==='uninstall'&&item.state==='preserved'?'':item.state);
+                if(action==='uninstall'||item.state!=='preserved')connectionChecks.delete(item.id==='codex'?'codex-native':item.id);
                 planHost.append(node('p','note',(selectedClients.get(item.id)||item.id)+'：'+item.message));
                 if(action==='install'&&item.preflight){
                   planHost.append(node('p','note',item.preflight.reload_hint+' '+item.preflight.verification_hint));
@@ -820,24 +955,22 @@ $('scan-agents').onclick=async()=>{
                 };
                 planHost.append(retry);
               }
-              planHost.append(node('p','note',action==='install'?'配置完成不等于已保护。重启对应客户端，完成其信任提示，再做一次无害读取，核对真实事件与回执。':'已撤销项需重启对应客户端后生效；仍在运行的旧插件可能继续上报，未完成项需单独核对。'));
-              const ready=result.results.filter(item=>['configured','preserved'].includes(item.state)).map(item=>item.id);
-              if(action==='install'&&ready.length){
-                const verify=node('button','btn primary','检查接入是否生效');
-                verify.onclick=async()=>{
-                  verify.disabled=true;
-                  try{await beginConnectionChecks(ready);}
-                  catch(error){summary.textContent='无法开始接入验证：'+error.message;}
-                  finally{verify.disabled=false;}
-                };
-                planHost.append(verify);
+              if(action==='uninstall'&&result.results.some(item=>item.state==='removed')){
+                planHost.append(node('p','note','重启已撤销的客户端。仍在运行的旧插件可能继续上报。'));
               }
+              const ready=result.results.filter(item=>['configured','preserved'].includes(item.state)).map(item=>item.id);
+              if(incomplete.length)summary.textContent='有 '+incomplete.length+' 项待核对，请查看各项结果。';
+              if(action==='install'&&ready.length){
+                planHost.append(verificationButton(ready,version));
+                planHost.append(node('p','note','如要退出，勾选同一客户端并预览撤销。后台无法启动时可用 Disconnect.cmd。'));
+              }
+              planHost.scrollIntoView?.({block:'nearest'});
               integrationSnapshot='';await refresh();
-            }catch(error){if(current())planHost.replaceChildren(node('p','note','接入未确认完成：'+error.message+'。请重新扫描并预览，勿重复使用旧计划。'));}
+            }catch(error){if(current())planHost.replaceChildren(node('p','note','接入未确认完成 · '+describe(error)+'。请重新扫描并预览，勿重复使用旧计划。'));}
             finally{onboardingApplying=false;button.disabled=false;for(const {check} of clientChecks.values())check.disabled=check.wasDisabled;}
           };
-          planHost.append(confirm,cancel);
-        }catch(error){if(current()&&version===selectionVersion)planHost.replaceChildren(node('p','note','无法生成计划：'+error.message));}
+          planHost.append(confirm,cancel);planHost.scrollIntoView?.({block:'nearest'});
+        }catch(error){if(current()&&version===selectionVersion)planHost.replaceChildren(node('p','note','未生成计划 · '+describe(error)));}
         finally{preview.disabled=false;}
       };
       host.append(preview);
@@ -1116,9 +1249,10 @@ function replayTick(now=Date.now()){
   if(replay.elapsed>=gap)replayStep();
 }
 $('replay-start').onclick=()=>{
-  if(compactMode||replay||busy)return;
+  if(compactMode||replay||busy||onboardingApplying)return;
   const rows=current().filter(filterMatches).map(e=>JSON.parse(JSON.stringify(e))).sort((a,b)=>Date.parse(a.occurred_at)-Date.parse(b.occurred_at));
   if(!rows.length){$('replay-status').textContent='当前筛选没有可回放事件。';return;}
+  discoveryGeneration++;$('discovery-results').replaceChildren();$('scan-agents').disabled=false;
   replay={rows,index:0,playing:false,speed:Number($('replay-speed').value)||1,elapsed:0,lastTick:Date.now()};
   window.guardianVizClear?.();selected=rows[0].event_id;replayStatus();render();details(rows[0]);replayPulse(rows[0]);
 };
@@ -1180,7 +1314,7 @@ function applyPrivacy(enabled){
   $('privacy-status').hidden=!enabled;
   $('privacy-status').textContent='录屏隐私已开启：详情、会话标识和配置线索已隐藏；审批、来源跳转和导出暂停。确认其他守卫窗口同步显示已隐藏后再录屏，其他应用不受保护。';
   if(changed){
-    if(enabled){discoveryGeneration++;$('discovery-results').replaceChildren();$('scan-agents').disabled=onboardingApplying;}
+    if(enabled){connectionChecks.clear();$('connection-verification').replaceChildren();discoveryGeneration++;$('discovery-results').replaceChildren();$('scan-agents').disabled=onboardingApplying;}
     sessionSnapshot='';snapshot='';investigationSnapshot=null;investigationRequest++;
     if(enabled){if(historyExportUrl){URL.revokeObjectURL(historyExportUrl);historyExportUrl=null;}$('session-filter').blur?.();$('monitor-status').textContent='录屏隐私已开启 · 动作详情已隐藏';$('history-output').textContent='';$('history-controls').replaceChildren();$('source-controls').replaceChildren();}
     if(latestOverview)renderSessions(latestOverview.sessions||[]);

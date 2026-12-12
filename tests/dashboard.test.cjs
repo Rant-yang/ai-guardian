@@ -420,9 +420,9 @@ test('read-only discovery selects a plan without installing or running clients',
   await t.document.getElementById('scan-agents').onclick();
   const host=t.document.getElementById('discovery-results');
   const check=host.children[1].children[0].children[0];check.checked=true;check.onchange();
-  assert.match(host.children[2].textContent,/未启用接入/);
+  assert.match(host.children[2].textContent,/待预览/);
   await vm.runInContext("refreshIntegrations([{id:'codex',name:'Codex',installed:false,read_only:true,coverage:'未覆盖'}])",t.context);
-  assert.equal(t.document.getElementById('integration-controls').children[0].children[3].disabled,true);
+  assert.ok(!t.document.getElementById('integration-controls').children[0].children.some(el=>el.textContent==='启用全局接入'));
   assert.equal(t.requests.length,0);
 });
 
@@ -435,10 +435,9 @@ test('discovery capability comes from backend and unsupported candidates stay di
   ]})});
   await t.document.getElementById('scan-agents').onclick();
   const host=t.document.getElementById('discovery-results');
-  const checks=[1,2,3].map(i=>host.children[i].children[0].children[0]);
-  assert.equal(checks[0].disabled,true);
-  assert.equal(checks[1].disabled,false);
-  assert.equal(checks[2].disabled,true);
+  assert.equal(host.children[1].children[0].children[0].disabled,false);
+  const more=host.children[2];assert.equal(more.className,'scan-more');
+  for(const row of more.children.slice(1,3))assert.equal(row.children[0].children[0].disabled,true);
 });
 
 test('Codex native has its own mode control and health distinguishes config from evidence',async()=>{
@@ -721,7 +720,7 @@ test('partial onboarding retries only incomplete clients and requires new confir
     const body=options.body?JSON.parse(options.body):null;calls.push({path,body});
     const values={
       '/api/discovery':{clients:[{id:'claude',name:'Claude',detected:true,integration_available:true,paths:[]},{id:'codex',name:'Codex',detected:true,integration_available:true,paths:[]}]},
-      '/api/onboarding/plan':{plan_id:'plan-'+calls.length,note:'preview',clients:(body?.clients||[]).map(id=>({name:id,path:'fixture',change:'append'}))},
+      '/api/onboarding/plan':{plan_id:'plan-'+calls.length,note:'preview',clients:(body?.clients||[]).map(id=>({name:id,path:'fixture',change:'append',backup:true}))},
       '/api/onboarding/apply':{results:[{id:'claude',state:'configured',message:'done'},{id:'codex',state:'uncertain',message:'inspect'}]},
       '/api/overview':{generated_at:'2026-11-03T00:00:01Z',service_started_at:'boot',events:[],sessions:[],connections:[],integrations:[],diagnostics:[],modes:{}}
     };return {ok:true,json:async()=>values[path]};
@@ -971,7 +970,7 @@ test('verification cannot start after privacy is enabled while baseline is loadi
 
 test('connection verification ignores demo/history/other clients and binds one receipt',()=>{
   const t=setup();
-  const event={event_id:'read-one',is_demo:false,source_adapter:'claude-hook',tool_name:'Read',session_id:'session-fixture',mode:'observe',occurred_at:'2026-11-03T00:00:02Z',execution_state:'unknown'};
+  const event={event_id:'read-one',is_demo:false,source_adapter:'claude-hook',tool_name:'Read',action_preview:{targets:['README.md']},session_id:'session-fixture',mode:'observe',occurred_at:'2026-11-03T00:00:02Z',execution_state:'unknown'};
   t.context.overviewFixture={service_started_at:'boot',events:[{...event,is_demo:true},{...event,source_adapter:'codex-hook'},{...event,occurred_at:'2026-11-02T00:00:01Z'}],diagnostics:[]};
   vm.runInContext("connected=true;connectionChecks.set('claude',{started:'2026-11-03T00:00:01Z',service:'boot',adapter:'claude-hook'});renderConnectionChecks(overviewFixture)",t.context);
   const notes=()=>JSON.stringify(t.document.getElementById('connection-verification').children);
@@ -992,7 +991,7 @@ test('connection verification ignores demo/history/other clients and binds one r
 
 test('connection verification distinguishes blocked and failed receipts from success',()=>{
   const t=setup();
-  t.context.overviewFixture={service_started_at:'boot',events:[{event_id:'read-one',is_demo:false,source_adapter:'opencode-plugin',tool_name:'read',session_id:'s',mode:'protect',occurred_at:'2026-11-03T00:00:02Z',execution_state:'blocked'}],diagnostics:[]};
+  t.context.overviewFixture={service_started_at:'boot',events:[{event_id:'read-one',is_demo:false,source_adapter:'opencode-plugin',tool_name:'read',action_preview:{targets:['README.md']},session_id:'s',mode:'protect',occurred_at:'2026-11-03T00:00:02Z',execution_state:'blocked'}],diagnostics:[]};
   vm.runInContext("connected=true;connectionChecks.set('opencode',{started:'2026-11-03T00:00:01Z',service:'boot',adapter:'opencode-plugin'});renderConnectionChecks(overviewFixture)",t.context);
   const notes=()=>JSON.stringify(t.document.getElementById('connection-verification').children);
   assert.match(notes(),/调用被停止/);assert.doesNotMatch(notes(),/成功回执均已收到/);
@@ -1004,7 +1003,7 @@ test('connection verification distinguishes blocked and failed receipts from suc
 
 test('verification requires a session choice for simultaneous reads and ignores stale choices',async()=>{
   const t=setup();
-  const event={event_id:'read-a',is_demo:false,source_adapter:'claude-hook',tool_name:'Read',session_id:'session-a',mode:'observe',occurred_at:'2026-11-03T00:00:02Z',execution_state:'succeeded'};
+  const event={event_id:'read-a',is_demo:false,source_adapter:'claude-hook',tool_name:'Read',action_preview:{targets:['README.md']},session_id:'session-a',mode:'observe',occurred_at:'2026-11-03T00:00:02Z',execution_state:'succeeded'};
   t.context.overviewFixture={service_started_at:'boot',events:[event,{...event,event_id:'read-b',session_id:'session-b',execution_state:'unknown'}],diagnostics:[]};
   vm.runInContext("connected=true;latestOverview=overviewFixture;connectionChecks.set('claude',{started:'2026-11-03T00:00:01Z',service:'boot',adapter:'claude-hook'});renderConnectionChecks(overviewFixture)",t.context);
   const host=t.document.getElementById('connection-verification');
@@ -1068,7 +1067,7 @@ test('related model review requires explicit scope selection and confirmation',a
 
 test('connection verification expires without accepting unrelated later actions',()=>{
   const t=setup();
-  const event={event_id:'late',is_demo:false,source_adapter:'claude-hook',tool_name:'Read',session_id:'s',mode:'observe',occurred_at:'2026-11-03T00:03:00Z',execution_state:'succeeded'};
+  const event={event_id:'late',is_demo:false,source_adapter:'claude-hook',tool_name:'Read',action_preview:{targets:['README.md']},session_id:'s',mode:'observe',occurred_at:'2026-11-03T00:03:00Z',execution_state:'succeeded'};
   t.context.overviewFixture={generated_at:'2026-11-03T00:03:01Z',service_started_at:'boot',events:[event],diagnostics:[]};
   vm.runInContext("connected=true;connectionChecks.set('claude',{started:'2026-11-03T00:00:01Z',service:'boot',adapter:'claude-hook'});renderConnectionChecks(overviewFixture)",t.context);
   assert.equal(vm.runInContext("connectionChecks.get('claude').expired",t.context),true);
@@ -1080,7 +1079,7 @@ test('connection verification expires without accepting unrelated later actions'
 
 test('checks-only verification never waits for unsupported receipt or confirms changed mode',()=>{
   const t=setup();
-  t.context.overviewFixture={generated_at:'2026-11-03T00:00:03Z',service_started_at:'boot',events:[{event_id:'one',is_demo:false,source_adapter:'gemini-hook',tool_name:'Read',session_id:'s',mode:'observe',occurred_at:'2026-11-03T00:00:02Z',execution_state:'unknown'}],diagnostics:[{client:'gemini',readiness:'mode_unverified',receipt_supported:false,configured_mode:'protect'}]};
+  t.context.overviewFixture={generated_at:'2026-11-03T00:00:03Z',service_started_at:'boot',events:[{event_id:'one',is_demo:false,source_adapter:'gemini-hook',tool_name:'Read',action_preview:{targets:['README.md']},session_id:'s',mode:'observe',occurred_at:'2026-11-03T00:00:02Z',execution_state:'unknown'}],diagnostics:[{client:'gemini',readiness:'mode_unverified',receipt_supported:false,configured_mode:'protect'}]};
   vm.runInContext("connected=true;connectionChecks.set('gemini',{started:'2026-11-03T00:00:01Z',service:'boot',adapter:'gemini-hook'});renderConnectionChecks(overviewFixture)",t.context);
   const notes=JSON.stringify(t.document.getElementById('connection-verification').children);
   assert.match(notes,/不支持关联执行回执/);assert.match(notes,/模式尚未由本次动作确认/);
@@ -1160,7 +1159,7 @@ test('newer uninstall preview wins over an older slow install preview',async()=>
 test('rescan invalidates the previous confirmation even if its handler survives',async()=>{
   const t=setupOnboardingRace();const host=await t.scan();
   await host.children.find(e=>e.textContent==='预览全局接入').onclick();
-  const old=host.children.at(-1).children.find(e=>e.textContent==='确认备份并接入');
+  const old=host.children.at(-1).children.find(e=>e.textContent==='确认接入');
   await t.scan();await old.onclick();
   assert.ok(!t.calls.some(c=>c.path==='/api/onboarding/apply'));
 });
@@ -1168,7 +1167,7 @@ test('rescan invalidates the previous confirmation even if its handler survives'
 test('expired preview is rejected locally without writing configuration',async()=>{
   const t=setupOnboardingRace();t.planHandler(()=>({plan_id:'expired',expires_in:0,clients:[]}));
   const host=await t.scan();await host.children.find(e=>e.textContent==='预览全局接入').onclick();
-  const plan=host.children.at(-1);await plan.children.find(e=>e.textContent==='确认备份并接入').onclick();
+  const plan=host.children.at(-1);await plan.children.find(e=>e.textContent==='确认接入').onclick();
   assert.ok(plan.children[0].textContent.includes('已过期'));
   assert.ok(!t.calls.some(c=>c.path==='/api/onboarding/apply'));
 });
@@ -1177,7 +1176,7 @@ test('configuration application is single-flight and blocks rescan until it fini
   const t=setupOnboardingRace();const host=await t.scan();let finish;
   t.applyHandler(()=>new Promise(resolve=>{finish=resolve;}));
   await host.children.find(e=>e.textContent==='预览全局接入').onclick();
-  const confirm=host.children.at(-1).children.find(e=>e.textContent==='确认备份并接入');
+  const confirm=host.children.at(-1).children.find(e=>e.textContent==='确认接入');
   const first=confirm.onclick();await confirm.onclick();
   await t.document.getElementById('scan-agents').onclick();
   assert.equal(t.calls.filter(c=>c.path==='/api/onboarding/apply').length,1);
@@ -1277,4 +1276,62 @@ test('wake refresh bypasses backoff with read-only, single-flight requests',asyn
  assert.ok(t.requests.every(r=>r.body===null));
  vm.runInContext('lastWakeRefresh=0;pending=true',t.context);
  await t.listeners.online();assert.equal(t.calls(),count+1);
+});
+
+
+test('a previously strict client requires an explicit acknowledgement on reconnect',async()=>{
+  const t=setupOnboardingRace(),host=await t.scan();
+  t.planHandler(()=>({plan_id:'strict',clients:[{name:'Claude',change_kind:'create',configured_mode:'protect',path:'fixture'}]}));
+  await host.children.find(e=>e.textContent==='预览全局接入').onclick();
+  const plan=host.children.at(-1);
+  const button=plan.children.find(e=>e.textContent==='确认接入');
+  const consent=plan.children.find(e=>e.className==='scan-caution').children[0];
+  assert.equal(button.disabled,true);
+  await button.onclick();
+  assert.equal(t.calls.some(c=>c.path.endsWith('/apply')),false);
+  consent.checked=true;consent.onchange();await button.onclick();
+  assert.deepEqual(t.calls.find(c=>c.path.endsWith('/apply')).body,{plan_id:'strict',confirmed:true,protect_ack:true});
+});
+
+test('unchanged clients go directly to verification without a write',async()=>{
+  const t=setupOnboardingRace(),host=await t.scan();
+  t.planHandler(()=>({plan_id:'keep',clients:[{name:'Claude',change_kind:'keep',configured_mode:'protect',path:'fixture'}]}));
+  await host.children.find(e=>e.textContent==='预览全局接入').onclick();
+  const plan=host.children.at(-1);
+  assert.ok(plan.children.some(c=>c.textContent==='检查接入是否生效'));
+  assert.ok(!plan.children.some(c=>c.textContent==='确认接入'||c.className==='scan-caution'));
+  assert.equal(t.calls.some(c=>c.path.endsWith('/apply')),false);
+});
+
+test('plan errors identify only the selected client and an allowlisted explanation',async()=>{
+  const t=setupOnboardingRace(),host=await t.scan();
+  t.context.fetch=async()=>({ok:false,status:409,json:async()=>({code:'hooks_disabled',client:'claude',error:'PRIVATE_FIXTURE'})});
+  await host.children.find(e=>e.textContent==='预览全局接入').onclick();
+  const plan=host.children.at(-1);
+  assert.match(plan.children[0].textContent,/Claude.*禁用所有钩子/);
+  assert.doesNotMatch(plan.children[0].textContent,/PRIVATE_FIXTURE/);
+});
+
+test('verification ignores unrelated reads and terminal actions then follows the matching receipt',()=>{
+  const t=setup();
+  const event={event_id:'one',session_id:'sample-session',tool_name:'Read',source_adapter:'claude-hook',mode:'observe',is_demo:false,
+    occurred_at:'2026-11-03T00:00:02Z',execution_state:'succeeded'};
+  t.context.fixture={generated_at:'2026-11-03T00:00:03Z',service_started_at:'boot',events:[event],diagnostics:[]};
+  vm.runInContext("connected=true;connectionChecks.set('claude',{started:'2026-11-03T00:00:01Z',service:'boot',adapter:'claude-hook'})",t.context);
+  const tick=()=>{vm.runInContext('renderConnectionChecks(fixture)',t.context);return JSON.stringify(t.document.getElementById('connection-verification').children);};
+  for(const targets of [[],['arbitrary.txt'],['README.md.cmd'],['readme.md','more'],['.env']]){
+    event.action_preview={targets};assert.match(tick(),/不匹配或不可见/);
+    assert.equal(vm.runInContext("connectionChecks.get('claude').eventId",t.context),undefined);
+  }
+  event.tool_name='exec_command';assert.match(tick(),/已收到终端工具/);
+  assert.match(tick(),/核对工具上报/);
+  assert.equal(vm.runInContext("connectionChecks.get('claude').eventId",t.context),undefined);
+  event.tool_name='Read';event.action_preview={targets:['sample.txt']};event.execution_state='unknown';
+  assert.match(tick(),/等待同一动作/);
+  t.context.fixture.generated_at='2026-11-03T00:00:35Z';
+  assert.match(tick(),/超过 30 秒/);
+  event.execution_state='succeeded';assert.match(tick(),/成功回执均已收到/);
+  vm.runInContext('applyPrivacy(true)',t.context);
+  assert.equal(vm.runInContext('connectionChecks.size',t.context),0);
+  assert.equal(t.document.getElementById('connection-verification').children.length,0);
 });

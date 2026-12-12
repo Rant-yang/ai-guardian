@@ -1,6 +1,15 @@
 # 本地安装候选包
 
-本阶段只做交付演练，不上传 GitHub、不生成发行版，也不自动决定项目许可证。
+本地构建命令只生成预览包。main 的 Windows preview 工作流会在临时 Windows 运行器上分别用 Python 3.11、3.12 和 3.13 验证安装。选用 3.11 任务实际测试的 ZIP 作为 14 天试用附件，等三个任务都通过后再由独立任务生成和验证 GitHub 来源证明。仅使用全部通过的运行，下载方法见 [试用指南](../TRIAL.md)。目前不创建 GitHub Release，也没有 Windows 发布者签名。
+
+在 Windows 上用以下命令复测当前源码。安装演练会使用网络下载依赖，要求已有 Python 和 WebView2。脚本先比对本地重建结果，再解压到含中文与空格的临时目录，执行只读检查、首次安装、依赖检查和禁用包索引的二次安装。它不启动桌面，不写入真实客户端配置。Windows 桌面交互、首次信任和退出后的行为仍需人工验证。
+
+```powershell
+python scripts/package_preview.py --output .local/releases/windows-preview.zip
+python scripts/rehearse_windows.py .local/releases/windows-preview.zip
+```
+
+安装时 pip 按 `requirements-desktop.txt` 中的版本和 SHA-256 核对下载的运行时依赖。更新版本时要同步核对 PyPI 发布文件，覆盖支持的 Windows 轮子。`proxy_tools` 使用源码包，它的隔离构建依赖不在这份哈希清单里。复用现有环境时检查版本和模块导入，未对已安装文件做逐字节复核。
 
 `packaging/preview-files.json` 是逐文件白名单。新增产品模块、资源或启动脚本后需明确加入；缺少已列出的文件会构建失败。当前候选包括运行源码、静态资源、接入安装器、启动脚本、必要文档及测试。不打包 `.local`、令牌、事件库、配置备份、虚拟环境、模型、上游仓库、设计图片或本机验证截图。
 

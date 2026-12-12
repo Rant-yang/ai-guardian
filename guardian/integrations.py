@@ -116,6 +116,7 @@ def manage(client, action, home=None, *, target_path=None):
                 matchers=('', '*', '.*') if client=='gemini' else ('','*'),
                 minimum_timeout=4000 if client=='gemini' else 4,
                 shell=('powershell' if os.name=='nt' else 'bash') if protocol.explicit_shell else None)
+            if action=='install' and data.get('disableAllHooks') is True:raise ValueError('Hooks disabled by client configuration')
             if action=='install' and conflicts:
                 raise ValueError('Guardian 钩子匹配范围或执行方式已改变，请先核对配置')
             installed=any(h.get('command')==cmd for e in entries for h in e.get('hooks',[]))
@@ -127,7 +128,7 @@ def manage(client, action, home=None, *, target_path=None):
                         groups=data.get('hooks',{}).get(post_event,[])
                         if not isinstance(groups,list) or any(not isinstance(g,dict) or not isinstance(g.get('hooks',[]),list) or any(not isinstance(h,dict) for h in g.get('hooks',[])) for g in groups):raise ValueError('回执钩子结构无效')
                         receipt_hooks.append(any(h.get('command')==cmd for g in groups for h in g.get('hooks',[])))
-                return {'installed':installed,'limited':False,'outdated':outdated,'conflict':bool(conflicts),'configuration_issues':conflicts,
+                return {'installed':installed,'hooks_disabled':data.get('disableAllHooks') is True,'limited':False,'outdated':outdated,'conflict':bool(conflicts),'configuration_issues':conflicts,
                     'upgrade_available':client=='qoder' and outdated and not conflicts,
                     'warnings':external_hook_warnings(data,owned),
                     'partial':bool(protocol.receipts) and (installed or any(receipt_hooks)) and not (installed and all(receipt_hooks))}

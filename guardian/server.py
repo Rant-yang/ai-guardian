@@ -22,7 +22,7 @@ from .presentation import Presentation
 from .rules import catalog
 from .discovery import scan
 from .codex_adapter import normalize as normalize_codex
-from .onboarding import Onboarding
+from .onboarding import Onboarding, PlanError
 from .reviewer import Reviewer, discover as discover_models
 from .origin import Origins
 from .navigation import Navigation
@@ -240,7 +240,8 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == '/api/integrations':
                 return self.reply(403,{'error':'external configuration changes disabled by local owner'})
             if self.path == '/api/onboarding/plan':
-                return self.reply(200,self.server.onboarding.preview(data.get('clients'),data.get('action','install')))
+                return self.reply(200,self.server.onboarding.preview(data.get('clients'),data.get('action','install'),
+                                                                    modes=self.server.policy.snapshot()))
             if self.path == '/api/presentation':
                 return self.reply(200,self.server.presentation.set(data.get('privacy_mode')))
             if self.path == '/api/investigations/context':
@@ -275,7 +276,10 @@ class Handler(BaseHTTPRequestHandler):
                     self.server.navigation.forget(ids)
                 return self.reply(200,{'deleted':len(ids),'related_authorizations_removed':True})
             if self.path == '/api/onboarding/apply':
-                result=self.server.onboarding.apply(data.get('plan_id'),data.get('confirmed'))
+                # Serialize with policy changes. No client starts in a mode different from the preview.
+                with self.server.policy.lock:
+                    result=self.server.onboarding.apply(data.get('plan_id'),data.get('confirmed'),
+                        modes=self.server.policy.snapshot(),protect_ack=data.get('protect_ack'))
                 self.server.integrations(force=True)
                 return self.reply(200,result)
             if self.path == '/api/desktop/open':
@@ -392,6 +396,8 @@ class Handler(BaseHTTPRequestHandler):
         except (ConnectionError,TimeoutError):
             self.close_connection=True
             return
+        except PlanError as exc:
+            return self.reply(409,{'code':exc.code,'client':exc.client})
         except (ValueError, KeyError, TypeError):
             return self.reply(400, {'error': 'invalid request or action identity conflict'})
         except Exception:

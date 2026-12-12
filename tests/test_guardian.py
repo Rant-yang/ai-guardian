@@ -236,6 +236,29 @@ class IntegrationTests(unittest.TestCase):
         self.request('/api/semantic/config',{'enabled':False})
         self.assertEqual(self.request('/api/health')['semantic'],'not_in_pretool_path')
 
+    def test_onboarding_mode_and_safe_errors_over_http(self):
+        from guardian.onboarding import Onboarding
+        import tempfile
+        with tempfile.TemporaryDirectory() as home:
+            self.server.onboarding=Onboarding(home)
+            path=self.server.onboarding.target('claude')
+            batch={'clients':['codex','claude']}
+            plan=self.request('/api/onboarding/plan',batch)
+            self.server.policy.set('claude-hook','protect')
+            for code in ('mode_changed','protect_ack_required'):
+                with self.assertRaises(urllib.error.HTTPError) as exc:
+                    self.request('/api/onboarding/apply',dict(plan_id=plan['plan_id'],confirmed=True))
+                self.assertEqual(exc.exception.code,409)
+                self.assertEqual(json.loads(exc.exception.read()),{'code':code,'client':'claude'})
+                self.assertFalse(path.exists())
+                self.assertFalse(self.server.onboarding.target('codex').exists())
+                plan=self.request('/api/onboarding/plan',batch)
+                self.assertEqual(plan['clients'][1]['configured_mode'],'protect')
+            path.parent.mkdir(parents=True)
+            path.write_text('PRIVATE_CONFIG_FIXTURE',encoding='utf-8')
+            with self.assertRaises(urllib.error.HTTPError) as exc:self.request('/api/onboarding/plan',batch)
+            self.assertEqual(json.loads(exc.exception.read()),{'code':'config_unreadable','client':'claude'})
+
     def test_onboarding_http_auth_and_fixture_confirmation(self):
         import tempfile
         from pathlib import Path

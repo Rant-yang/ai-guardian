@@ -81,6 +81,7 @@
   "scripts/open-dashboard.ps1",
   "scripts/open-overlay.ps1",
   "scripts/package_preview.py",
+  "scripts/rehearse_windows.py",
   "scripts/probe_semantic_gate.py",
   "scripts/runtime.ps1",
   "scripts/soak_local.py",

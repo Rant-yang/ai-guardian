@@ -60,7 +60,7 @@ try:
     rows=[line.strip() for line in Path(sys.argv[1]).read_text(encoding='utf-8').splitlines() if line.strip() and not line.lstrip().startswith('#')]
     if not rows:raise ValueError('Empty dependency list')
     for row in rows:
-        match=re.fullmatch(r'([A-Za-z0-9_.-]+)==([A-Za-z0-9_.+-]+)',row)
+        match=re.fullmatch(r'([A-Za-z0-9_.-]+)==([A-Za-z0-9_.+-]+)(?: --hash=sha256:[0-9a-f]{64})+',row)
         if not match or m.version(match[1])!=match[2]:raise ValueError('Desktop dependency version mismatch')
 except Exception:
     sys.exit(1)
@@ -73,7 +73,7 @@ except Exception:
             & $managedPython -m ensurepip --upgrade
             if($LASTEXITCODE -ne 0) { throw 'Could not restore pip from the Python runtime. Existing Agent configuration was not changed.' }
         }
-        & $managedPython -m pip install --disable-pip-version-check --timeout 15 --retries 1 -r (Join-Path $projectRoot 'requirements-desktop.txt')
+        & $managedPython -m pip install --require-hashes --disable-pip-version-check --timeout 15 --retries 1 -r (Join-Path $projectRoot 'requirements-desktop.txt')
         if($LASTEXITCODE -ne 0) { throw 'Dependency installation failed. Check network/proxy settings and rerun setup. Existing Agent configuration was not changed.' }
     } else { Write-Output 'Project dependencies are already ready; no network installation needed.' }
     & $managedPython -c $dependencyCheck $requirementsPath
