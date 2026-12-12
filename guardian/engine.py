@@ -37,7 +37,7 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()
 
 
-from .rules import assess, preview, coverage, VERSION
+from .rules import assess, preview, coverage, VERSION, PRIORITY
 from .output_scan import validate_scan
 from .adapter_contracts import capabilities
 
@@ -108,8 +108,9 @@ class Engine:
                             if semantic.get('review_reason')=='missing_task_authorization'
                             else '模型提示风险或未能完成有效判断；不代表危险已被证实。'),
                     impact='执行前需要人工核对工具参数与任务授权；不会自动重放动作。'))
+                matched.sort(key=lambda rule:PRIORITY[rule['action']],reverse=True)
             findings = list(dict.fromkeys(r['id'] for r in matched))
-            proposed = max((r['action'] for r in matched),key={'warn':1,'review':2,'deny':3}.get,default='pass')
+            proposed = max((r['action'] for r in matched),key=PRIORITY.__getitem__,default='pass')
             binding = digest([adapter,payload['session_id'],tool,args_hash,VERSION,semantic.get('policy_key') if semantic else None,context_hash])
             grant = None
             if not demo and mode=='protect' and proposed=='review':
@@ -263,6 +264,15 @@ class Engine:
             result=[json.loads(row[0]) for row in self.db.execute('SELECT data FROM events ORDER BY seq DESC LIMIT 200')]
             states=dict(self.db.execute('SELECT event_id,state FROM approvals'))
             for event in result:
+                # A native prompt may close without a callback. Stop asking the
+                # user to act once Guardian can no longer accept confirmation.
+                if (event.get('decision_state')=='awaiting_client_confirmation'
+                        and event.get('execution_state')=='unknown'
+                        and not event.get('native_confirmation') and not event.get('approval_status')):
+                    if event.get('policy_version')!=VERSION:
+                        event.update(approval_status='revoked',approval_revocation_reason='rules_changed')
+                    elif event.get('approval_expires_at',0)<=time.time():
+                        event['approval_status']='expired'
                 if event.get('approval_status') in ('pending','approved'):
                     event['approval_status']=states.get(event['event_id'],event['approval_status'])
                     if event['approval_status'] in ('pending','approved') and event.get('approval_expires_at',0)<=time.time():event['approval_status']='expired'

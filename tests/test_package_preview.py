@@ -41,7 +41,7 @@ class PreviewPackageTests(unittest.TestCase):
                 self.assertNotIn('PRIVATE_SENTINEL',b''.join(archive.read(n) for n in archive.namelist()).decode())
 
     def test_unsafe_missing_duplicate_and_private_paths_fail(self):
-        for names in (['../outside.py'],['.local/state.json'],['artifacts/research.py'],['missing.py'],['README.md','readme.md']):
+        for names in (['../outside.py'],['.local/state.json'],['artifacts/research.py'],['docs/other.png'],['missing.py'],['README.md','readme.md']):
             with self.subTest(names=names),tempfile.TemporaryDirectory() as directory:
                 root=Path(directory);self.fixture(root,names)
                 with self.assertRaises((ValueError,FileNotFoundError)):build(root)
@@ -56,7 +56,7 @@ class PreviewPackageTests(unittest.TestCase):
                          'docs/quick-start.md','docs/preview-packaging.md','docs/opencode-patch-verification.json',
                          'scripts/verify_opencode_patch.py','scripts/verify_claude_local.py','scripts/verify_codex_patch.py',
                          'docs/codex-patch-verification.json',
-                         'web/app.js','web/viz.js','web/index.html'):
+                         'web/app.js','web/viz.js','web/index.html','docs/guardian-console.png'):
                 self.assertIn(name,archive.namelist())
 
     def test_extra_or_modified_archive_content_rejected(self):

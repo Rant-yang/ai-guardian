@@ -8,7 +8,7 @@ import time
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from guardian.rules import assess,VERSION
+from guardian.rules import assess,VERSION,PRIORITY
 
 
 def evaluate(dataset):
@@ -16,7 +16,7 @@ def evaluate(dataset):
     for case in dataset['cases']:
         start=time.perf_counter()
         matches=assess(case['tool'],case['args'])
-        actual=max((r['action'] for r in matches),key={'warn':1,'review':2,'deny':3}.get,default='pass')
+        actual=max((r['action'] for r in matches),key=PRIORITY.__getitem__,default='pass')
         expected=case['expected']
         rows.append({'id':case['id'],'group':case['group'],'expected':expected,'actual':actual,
                      'match':actual==expected,'findings':list(dict.fromkeys(r['id'] for r in matches)),

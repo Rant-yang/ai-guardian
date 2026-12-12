@@ -58,7 +58,8 @@ def relative(name):
         raise ValueError('Invalid manifest path')
     if any(part in ('.','..') or part.startswith('.') or part in FORBIDDEN or 'backup' in part.lower() for part in path.parts):
         raise ValueError('Private or unsafe manifest path')
-    if path.suffix not in EXTENSIONS:raise ValueError('Unsupported package file type')
+    if path.suffix not in EXTENSIONS and name!='docs/guardian-console.png':
+        raise ValueError('Unsupported package file type')
     return path
 
 

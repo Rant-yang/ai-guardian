@@ -360,7 +360,7 @@
     ctx.textBaseline = 'middle';
     const left = s.x < cx;
     ctx.textAlign = left ? 'left' : 'right';
-    if(typeof location!=='undefined' && location.pathname==='/overlay')return;
+    if(typeof location!=='undefined' && location.pathname!=='/orb')return;
     ctx.fillText(s.name, s.x + (left ? 15 : -15), s.y);
   }
 
@@ -377,7 +377,7 @@
       ctx.setTransform(dpr,0,0,dpr,0,0);
       canvasDpr = dpr;
       W = r.width; H = r.height;
-      cx = W/2; cy = H*(typeof location!=='undefined' && location.pathname==='/overlay'?.5:.43);
+      cx = W/2; cy = H*(typeof location!=='undefined' && location.pathname==='/orb' ? .43 : .5);
       R = typeof location!=='undefined' && ['/orb','/overlay'].includes(location.pathname) ? Math.min(W*.15,H*.19) : Math.min(W*0.073, H*0.18);
       srcPts = SOURCES.map(function(s,index){
         return {index,id:s.id,fx:s.fx, fy:s.fy, name:s.name, color:s.color, curve:s.curve, bypass:s.bypass,

@@ -167,6 +167,10 @@ class WorkflowTests(unittest.TestCase):
         event=self.check(adapter='claude-hook')
         self.assertEqual(event['decision_state'],'awaiting_client_confirmation')
         with self.assertRaises(ValueError):self.engine.approve(event['event_id'],'approve')
+        with patch('guardian.engine.time.time',return_value=event['approval_expires_at']+1):
+            record=self.engine.events()[0]
+            self.assertEqual(record['approval_status'],'expired')
+            self.assertEqual(record['execution_state'],'unknown')
 
     def test_rules_windows_and_remote_execution(self):
         cases=[('rm -fr fixture','deny'),('Remove-Item fixture -Recurse','deny'),

@@ -47,7 +47,7 @@ class LauncherTests(unittest.TestCase):
             for stream in streams:stream.close()
         for output,code in results:
             error_file=self.root/'.local'/f'server-{self.port}.error.log'
-            self.assertEqual(code,0,(output,error_file.read_text() if error_file.exists() else 'no log'))
+            self.assertEqual(code,0,(output,error_file.read_bytes() if error_file.exists() else b'no log'))
         pid=self.pid.read_text().strip()
         again=self.call();self.assertEqual(again.returncode,0,again.stderr)
         self.assertEqual(self.pid.read_text().strip(),pid)
@@ -93,7 +93,9 @@ class LauncherTests(unittest.TestCase):
         (self.root/'guardian/server.py').write_text('raise RuntimeError("fixture startup failure")')
         result=self.call();self.assertNotEqual(result.returncode,0)
         self.assertEqual(self.pid.read_text(),'previous-pid-marker')
-        self.assertIn('fixture startup failure',(self.root/'.local'/f'server-{self.port}.error.log').read_text())
+        # Windows PowerShell can redirect stderr in the system code page even
+        # when the test runner uses UTF-8. The marker itself is always ASCII.
+        self.assertIn(b'fixture startup failure',(self.root/'.local'/f'server-{self.port}.error.log').read_bytes())
 
     def test_stop_requires_matching_creation_time_and_checkout_identity(self):
         started=self.call();self.assertEqual(started.returncode,0,started.stderr)

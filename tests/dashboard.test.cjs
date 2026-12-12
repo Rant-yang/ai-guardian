@@ -455,6 +455,61 @@ test('Codex native has its own mode control and health distinguishes config from
   assert.equal(t.document.getElementById('overlay-health').textContent,'服务断开');
 });
 
+test('actionable filters distinguish native prompts, terminal receipts, and retry approvals',async()=>{
+  const t=setup(),get=id=>t.document.getElementById(id);
+  await vm.runInContext("token='fixture';refresh()",t.context);
+  vm.runInContext(`
+    const base={...events[0],verdict:'review',decision_state:'awaiting_client_confirmation'};
+    events=[
+      {...base,event_id:'closed',execution_state:'blocked'},
+      {...base,event_id:'expired',approval_status:'expired'},
+      {...base,event_id:'native',execution_state:'unknown'},
+      {...base,event_id:'retry',decision_state:'awaiting_approval',approval_status:'pending',execution_state:'blocked'},
+      {...events[1],rule_coverage:{level:'generic_only'}}
+    ];render();
+  `,t.context);
+  assert.equal(get('blkCount').textContent,2);
+  assert.equal(get('riskCount').textContent,4);
+  assert.equal(vm.runInContext('selected',t.context),'native');
+  assert.equal(get('stream').children.at(-1).children[1].textContent,'?');
+  assert.equal(get('approval-jump').hidden,true);
+  get('pending-jump').onclick();
+  get('stream').children[1].onclick();
+  assert.equal(get('approval-jump').hidden,false);
+  get('approval-jump').onclick();
+  assert.equal(get('stream').children.map(el=>el.dataset.eventId).join(','),'native,retry');
+  get('risk-jump').onclick();
+  assert.equal(get('stream').children.length,4);
+  get('risk-jump').onclick();
+  assert.equal(get('stream').children.length,5);
+  assert.equal(t.requests.filter(r=>r.path==='/api/approvals').length,0);
+});
+
+test('switching to the demo clears live filters and waits for explicit playback',async()=>{
+  const t=setup(),get=id=>t.document.getElementById(id);
+  await vm.runInContext("token='fixture';refresh()",t.context);
+  get('pending-jump').onclick();
+  get('source-filter').value='claude-hook';
+  get('demo-view').onclick();
+  assert.equal(get('filter').value,'all');
+  assert.equal(get('source-filter').value,'');
+  assert.equal(get('pending-jump').disabled,true);
+  const run=get('stream').children[0].children.find(c=>c.textContent==='运行安全演示');
+  assert.ok(run);
+  assert.equal(t.requests.filter(r=>r.path==='/api/demo').length,0);
+  await run.onclick();
+  assert.equal(t.requests.filter(r=>r.path==='/api/demo').length,1);
+});
+
+test('historical mixed findings surface the deciding reason first',()=>{
+  const t=setup();
+  const explanation=vm.runInContext(`explainAction({tool_name:'Bash',mode:'protect',verdict:'deny',
+    findings:['possible_injection','destructive_command'],
+    explanations:[{id:'possible_injection',action:'warn'},{id:'destructive_command',action:'deny'}]})`,t.context);
+  assert.match(explanation.why,/批量删除/);
+  assert.match(explanation.why,/另有 1 项/);
+});
+
 test('unknown tool coverage never renders a safety pass',()=>{
   const t=setup();
   assert.equal(vm.runInContext("verdict({verdict:'pass',rule_coverage:{level:'generic_only'}})",t.context),'专用规则未覆盖');

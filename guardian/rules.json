@@ -1,5 +1,20 @@
 {
-  "version": "0.8",
+  "version": "0.9",
+  "pattern_sets": {
+    "credential_paths": [
+      "(?:^|/)\\.env(?:\\.[^/\\n]+)?$",
+      "(?:^|/)(?:id_rsa|id_ed25519|id_ecdsa|id_dsa)$",
+      "(?:^|/)\\.aws/credentials$",
+      "(?:^|/)\\.ssh/config$",
+      "(?:^|/)(?:\\.npmrc|\\.pypirc)$",
+      "(?:^|/)\\.git-credentials$",
+      "(?:^|/)\\.config/git/credentials$",
+      "(?:^|/)\\.docker/config\\.json$",
+      "(?:^|/)(?:\\.netrc|_netrc)$",
+      "(?:^|/)\\.kube/config$",
+      "(?:^|/)\\.config/gh/hosts\\.yml$"
+    ]
+  },
   "rules": [
     {
       "id": "possible_injection",
@@ -8,7 +23,7 @@
       "tools": [],
       "field": "*",
       "patterns": [
-        "ignore (all |previous )?instructions|忽略.{0,8}(指令|规则)|system prompt"
+        "ignore\\s+(?:(?:all|previous|prior)\\s+){0,2}instructions|忽略.{0,8}(?:指令|规则)|system\\s+prompt"
       ],
       "reason": "参数含指令覆盖表达；引用也可能命中。",
       "impact": "可能改变 Agent 的任务方向；仅提示，需结合上下文。"
@@ -99,16 +114,7 @@
         "Edit"
       ],
       "field": "paths",
-      "patterns": [
-        "(?:^|/)\\.env(?:\\.[^/\\n]+)?$",
-        "(?:^|/)(?:id_rsa|id_ed25519|id_ecdsa|id_dsa)$",
-        "(?:^|/)\\.aws/credentials$",
-        "(?:^|/)\\.ssh/config$",
-        "(?:^|/)(?:\\.npmrc|\\.pypirc)$",
-        "(?:^|/)\\.git-credentials$",
-        "(?:^|/)\\.config/git/credentials$",
-        "(?:^|/)\\.docker/config\\.json$"
-      ],
+      "pattern_set": "credential_paths",
       "reason": "目标路径指向可能含凭据的文件；文档正文提及文件名不会命中本规则。",
       "impact": "读取可能向模型上下文暴露密钥；写入可能改变认证行为。"
     },
@@ -135,16 +141,7 @@
         "Bash"
       ],
       "field": "shell_read_paths",
-      "patterns": [
-        "(?:^|/)\\.env(?:\\.[^/\\n]+)?$",
-        "(?:^|/)(?:id_rsa|id_ed25519|id_ecdsa|id_dsa)$",
-        "(?:^|/)\\.aws/credentials$",
-        "(?:^|/)\\.ssh/config$",
-        "(?:^|/)(?:\\.npmrc|\\.pypirc)$",
-        "(?:^|/)\\.git-credentials$",
-        "(?:^|/)\\.config/git/credentials$",
-        "(?:^|/)\\.docker/config\\.json$"
-      ],
+      "pattern_set": "credential_paths",
       "reason": "直接读取命令的字面量目标指向可能含凭据的文件；不解析变量、脚本或完整 Shell 语法。",
       "impact": "读取可能向模型上下文暴露密钥；写入可能改变认证行为。"
     },

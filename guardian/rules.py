@@ -15,8 +15,13 @@ ALIASES={'powershell':'Bash','bash':'Bash','exec_command':'Bash','shell_command'
          'read':'Read','read_file':'Read','write':'Write','write_file':'Write','edit':'Edit','replace':'Edit'}
 # Bind grants to normalization and bounded command interpretation as well as the pack.
 VERSION+='-tools11'
+PRIORITY={'warn':1,'review':2,'deny':3}
 for rule in PACK['rules']:
-    if rule['action'] not in ('warn','review','deny'):raise ValueError('Invalid rule action')
+    if rule['action'] not in PRIORITY:raise ValueError('Invalid rule action')
+    if 'pattern_set' in rule:
+        patterns=PACK['pattern_sets'].get(rule['pattern_set'])
+        if not patterns or 'patterns' in rule:raise ValueError('Invalid pattern set for '+rule['id'])
+        rule['patterns']=patterns
     rule['_compiled']=[re.compile(pattern,re.I) for pattern in rule['patterns']]
 
 PATCH_RULES=[dict(id=identity,title=title,action='review',tools=['apply_patch'],field='patch_structure',
@@ -232,7 +237,8 @@ def assess(tool,args):
             if (all(hits) if rule.get('all') else any(hits)):
                 matches.append(rule)
                 break
-    return matches
+    # Present the deciding reason first, preserving pack order within each tier.
+    return sorted(matches,key=lambda rule:PRIORITY[rule['action']],reverse=True)
 
 
 def preview(tool,args):
