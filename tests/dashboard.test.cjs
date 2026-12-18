@@ -144,6 +144,7 @@ function setup(pathname='/') {
   class Element {
     constructor(){this.value='';this.children=[];this.dataset={};this.classList={add(){},remove(){},toggle(){}};this.hidden=false;this.scrollTop=0;}
     append(...items){this.children.push(...items);}
+    remove(){for(const parent of elements.values())parent.children=parent.children.filter(c=>c!==this);}
     replaceChildren(...items){this.children=items;}
     setAttribute(){}
     querySelectorAll(){return [];}
@@ -159,6 +160,47 @@ function setup(pathname='/') {
   vm.runInContext(fs.readFileSync('web/app.js','utf8'),context);
   return {context,elements,document,listeners,requests,calls:()=>calls,offline(value){offline=value;}};
 }
+
+test('origin hints use only earlier actions from this client, directory, session and turn',()=>{
+  const t=setup();
+  const row={event_id:'now',source_adapter:'codex-hook',session_id:'same',is_demo:false,
+    working_directory_context:'reported',execution_context_digest:'12345678',tool_name:'Read',
+    occurred_at:'2026-12-17T08:03:00Z',source_context:{directory:'商城',group:'turn-a',kind:'turn_id'}};
+  t.context.rows=[row,...[{session_id:'other'},{source_adapter:'qwen-hook'},{is_demo:true},
+    {execution_context_digest:'other'},{source_context:{group:'other'}},{occurred_at:'2026-12-17T08:04:00Z'},
+    {occurred_at:'2026-12-17T07:00:00Z'},{}].map((extra,i)=>({...row,event_id:'e'+i,
+      occurred_at:'2026-12-17T08:02:00Z',action_preview:{targets:['file'+i]},...extra}))];
+  vm.runInContext('events=rows;selected="now";renderOrigin(rows[0])',t.context);
+  const card=t.document.getElementById('origin-card');
+  const summary=()=>JSON.stringify(card.children);
+  assert.match(summary(),/商城/);assert.match(summary(),/同一轮/);
+  assert.match(summary(),/file7/);assert.doesNotMatch(summary(),/file[0-6]/);
+  vm.runInContext('delete rows[0].source_context;renderOrigin(rows[0])',t.context);
+  assert.match(summary(),/仅供核对/);assert.match(summary(),/无法确认/);
+  assert.doesNotMatch(summary(),/商城|同一轮/);
+  vm.runInContext('replay={};renderOrigin(rows[0])',t.context);
+  assert.ok(card.hidden);assert.equal(card.children.length,0);assert.equal(t.calls(),0);
+});
+
+test('session notes survive polling, stay local and clear on privacy',async()=>{
+  const t=setup(),get=id=>t.document.getElementById(id);
+  await vm.runInContext("token='fixture';refresh()",t.context);
+  const card=get('origin-card'),calls=t.calls();
+  const actions=()=>card.children.at(-1).children;
+  actions()[1].onclick();actions()[0].value='商城测试';
+  vm.runInContext('details(events[0])',t.context);
+  assert.equal(actions()[0].value,'商城测试');
+  actions()[1].onclick();
+  assert.match(get('session-filter').children[1].textContent,/商城测试/);
+  assert.doesNotMatch(get('session-filter').children[2].textContent,/商城测试/);
+  actions()[0].onclick();assert.equal(get('stream').children.length,1);
+  actions()[0].onclick();assert.equal(get('stream').children.length,2);
+  assert.equal(t.calls(),calls);
+  vm.runInContext('applyPrivacy(true)',t.context);
+  assert.ok(card.hidden);assert.equal(card.children.length,0);
+  assert.equal(vm.runInContext('sessionNames.size',t.context),0);
+  assert.doesNotMatch(JSON.stringify(get('session-filter').children),/商城测试/);
+});
 
 test('online old plugin remains visibly pending until a current revision heartbeat',()=>{
   const t=setup();
@@ -426,6 +468,22 @@ test('read-only discovery selects a plan without installing or running clients',
   assert.equal(t.requests.length,0);
 });
 
+test('manual scan is explicit, separate from onboarding and hidden during recording',async()=>{
+  const t=setup(),get=id=>t.document.getElementById(id);
+  let body;
+  t.context.fetch=async(path,options)=>{
+    assert.equal(path,'/api/discovery/folder');body=JSON.parse(options.body);
+    return {ok:true,json:async()=>({clients:[{id:'qwen',name:'Qwen',paths:[],discovery_evidence:[{source:'指定目录'}],detected:true,integration_available:true}]})};
+  };
+  get('agent-folder').value='"D:/tools/qwen"';
+  await get('scan-folder').onclick();
+  assert.deepEqual(body,{folder:'D:/tools/qwen'});
+  assert.match(get('folder-status').textContent,/Qwen/);
+  assert.notEqual(get('discovery-results').children[1].children[0].children[0].checked,true);
+  vm.runInContext('applyPrivacy(true)',t.context);
+  assert.equal(get('agent-folder').value,'');assert.equal(get('folder-status').textContent,'');
+});
+
 test('discovery capability comes from backend and unsupported candidates stay disabled',async()=>{
   const t=setup();
   t.context.fetch=async()=>({ok:true,json:async()=>({clients:[
@@ -470,7 +528,7 @@ test('actionable filters distinguish native prompts, terminal receipts, and retr
   assert.equal(get('blkCount').textContent,2);
   assert.equal(get('riskCount').textContent,4);
   assert.equal(vm.runInContext('selected',t.context),'native');
-  assert.equal(get('stream').children.at(-1).children[1].textContent,'?');
+  assert.equal(get('stream').children.at(-1).children[1].textContent,'·');
   assert.equal(get('approval-jump').hidden,true);
   get('pending-jump').onclick();
   get('stream').children[1].onclick();
@@ -509,10 +567,52 @@ test('historical mixed findings surface the deciding reason first',()=>{
   assert.match(explanation.why,/另有 1 项/);
 });
 
-test('unknown tool coverage never renders a safety pass',()=>{
+test('routine actions use one neutral decision label and keep the execution outcome separate',async()=>{
   const t=setup();
-  assert.equal(vm.runInContext("verdict({verdict:'pass',rule_coverage:{level:'generic_only'}})",t.context),'专用规则未覆盖');
-  assert.equal(vm.runInContext("verdict({verdict:'pass'})",t.context),'未命中规则');
+  await vm.runInContext("token='fixture';refresh()",t.context);
+  for(const level of ['generic_only','tool_rules']){
+    t.context.level=level;
+    vm.runInContext("details({...events[0],rule_coverage:{level},execution_state:'failed'})",t.context);
+    assert.match(t.document.getElementById('detail-title').textContent,/已放行/);
+    assert.match(t.document.getElementById('detail-summary').textContent,/失败/);
+    assert.equal(t.document.getElementById('evidence').children.length,0);
+  }
+  assert.equal(vm.runInContext("verdict({verdict:'pass'})",t.context),'已放行');
+});
+
+test('critical mode keeps review signals searchable without overlay interruptions',async()=>{
+  const t=setup('/overlay');
+  await vm.runInContext("token='fixture';refresh()",t.context);
+  vm.runInContext(`
+    const quiet={...events[0],event_id:'quiet',mode:'protect',policy_mode:'critical',
+      occurred_at:new Date(overlayStartedAt+1).toISOString(),findings:['sensitive_file_access']};
+    collectDesktopRisks([quiet]);
+    collectDesktopRisks([{...quiet,output_scan:{status:'scanned',findings:['instruction_override']},
+      output_scan_at:new Date(overlayStartedAt+2).toISOString()}]);
+  `,t.context);
+  assert.equal(vm.runInContext("hasRisk(quiet)&&kind(quiet)==='ok'&&verdict(quiet)==='已放行'",t.context),true);
+  assert.equal(t.document.getElementById('desktop-alert').hidden,true);
+  vm.runInContext("collectDesktopRisks([{...quiet,event_id:'danger',verdict:'deny',findings:['destructive_command']}])",t.context);
+  assert.match(t.document.getElementById('desktop-alert-title').textContent,/拒绝决定/);
+});
+
+test('only compatible backends expose critical mode and save it per client',async()=>{
+  const t=setup();
+  vm.runInContext("renderModes({'claude-hook':'observe'})",t.context);
+  const first=()=>t.document.getElementById('mode-controls').children[0];
+  assert.equal(first().children[1].children.some(o=>o.value==='critical'),false);
+  vm.runInContext("renderModes({'claude-hook':'observe'},[],['observe','critical','protect'])",t.context);
+  const [,select,save,consent,explanation]=first().children;
+  assert.ok(select.children.some(o=>o.value==='critical'));
+  select.value='critical';select.onchange();
+  assert.equal(consent.hidden,true);
+  assert.match(explanation.textContent,/离线时不拦截/);
+  vm.runInContext("renderModes({'claude-hook':'observe'},[{source_adapter:'claude-hook',mode:'observe',event_id:'incoming',occurred_at:'2026-12-14T12:00:00Z'}],['observe','critical','protect'])",t.context);
+  assert.equal(first().children[1],select);
+  assert.equal(select.value,'critical');
+  assert.match(first().children[5].textContent,/最近检查实际模式：观察/);
+  await save.onclick();
+  assert.deepEqual(t.requests.find(r=>r.path==='/api/policy').body,{adapter:'claude-hook',mode:'critical'});
 });
 
 test('local review sends only selected event identity after model choice and confirmation',async()=>{
@@ -639,6 +739,37 @@ test('pending source navigation survives refresh and private late results are di
   assert.doesNotMatch(t.document.getElementById('desktop-alert-count').textContent,/PRIVATE/);
 });
 
+test('approval source result survives new events and binds the desktop link to a valid Codex UUID',async()=>{
+  const t=setup();let respond;
+  await vm.runInContext("token='fixture';refresh()",t.context);
+  vm.runInContext("events[0].source_adapter='codex-hook';details(events[0])",t.context);
+  const host=t.document.getElementById('source-controls');
+  t.context.fetch=async()=>new Promise(resolve=>{respond=resolve;});
+  const pending=host.children[0].onclick();
+  await new Promise(resolve=>setImmediate(resolve));
+  vm.runInContext('details(events[0])',t.context);
+  assert.equal(host.children[0].disabled,true);
+  const uri='codex://threads/12345678-1234-4234-8234-123456789abc';
+  respond({ok:true,json:async()=>({uri,requested:true,message:'已请求'})});
+  await pending;
+  assert.equal(host.children[0].disabled,false);
+  assert.equal(host.children[1].textContent,'已请求');
+  assert.equal(host.children[2].href,uri);
+  vm.runInContext("events[0].source_navigation={uri:'https://example.invalid'};renderSource(events[0])",t.context);
+  assert.equal(host.children[2].hidden,true);
+});
+
+test('reused desktop approval window follows the second alert without approving anything',async()=>{
+  const t=setup();
+  await vm.runInContext("token='fixture';refresh()",t.context);
+  t.context.window.pywebview={api:{}};
+  t.context.location.hash='#connect=test&event=two';
+  t.listeners.hashchange();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(vm.runInContext('selected',t.context),'two');
+  assert.ok(!t.requests.some(r=>r.path==='/api/approvals'));
+});
+
 test('onboarding requires explicit confirmation and cancelled plans cannot apply',async()=>{
   const t=setup();const calls=[];
   t.context.fetch=async(path,options)=>{
@@ -732,13 +863,8 @@ test('partial onboarding retries only incomplete clients and requires new confir
   const plan=host.children.at(-1);
   await plan.children.find(el=>el.textContent==='确认备份并接入').onclick();
   assert.equal(vm.runInContext('connectionChecks.size',t.context),0);
-  const verify=plan.children.find(el=>el.textContent==='检查接入是否生效');
-  assert.ok(verify);
-  // Only configured clients enter verification; an uncertain write is not success.
-  await verify.onclick();
-  assert.equal(vm.runInContext('connectionChecks.size',t.context),1);
-  assert.equal(vm.runInContext("connectionChecks.has('claude')",t.context),true);
-  assert.equal(vm.runInContext("connectionChecks.has('codex-native')",t.context),false);
+  assert.ok(!plan.children.some(el=>el.textContent==='检查接入是否生效'));
+  assert.ok(plan.children.some(el=>el.textContent.includes('inspect')));
   await plan.children.find(el=>el.textContent==='仅重新预览未完成项').onclick();
   const previews=calls.filter(c=>c.path==='/api/onboarding/plan');
   assert.deepEqual(previews.at(-1).body.clients,['codex']);
@@ -842,10 +968,36 @@ test('connection verification starts with a read-only baseline and never launche
   };
   await vm.runInContext("connected=true;refreshIntegrations([{id:'claude',name:'Claude',installed:true}])",t.context);
   const box=t.document.getElementById('integration-controls').children[0];
-  await box.children.find(e=>e.textContent==='验证普通对话接入').onclick();
+  await box.children.find(e=>e.textContent==='只读验证').onclick();
   assert.deepEqual(t.requests,[{path:'/api/overview',method:'GET'}]);
   assert.equal(vm.runInContext("connectionChecks.get('claude').started",t.context),'2026-11-03T00:00:01Z');
   assert.match(JSON.stringify(t.document.getElementById('connection-verification').children),/等待新的读取动作/);
+});
+
+test('coverage follows live diagnostics, never the old hand-written list, demos or previous boots',async()=>{
+  const t=setup();
+  const html=fs.readFileSync('web/index.html','utf8');
+  assert.doesNotMatch(html,/state-claude-hook|原生动作尚待实测|first-tasks/);
+  const row={client:'deepseek-harness',adapter:'dsh-plugin',state:'observed',readiness:'history_only',
+    events_since_start:0,receipts_since_start:0,last_event:'2026-10-10T12:00:00Z',capabilities:{precheck:true,receipt:true}};
+  t.context.rows=[row,{adapter:'codex-mcp',state:'observed'},{adapter:'claude-hook',state:'disabled'}];
+  const coverage=()=>JSON.stringify(t.document.getElementById('coverage-live').children);
+  const refresh=()=>vm.runInContext("renderDiagnostics(rows,'2026-12-18T03:15:20Z')",t.context);
+  vm.runInContext("applyAdapterCatalog([{adapter:'dsh-plugin',integration:'deepseek-harness',name:'DeepSeek Harness',mode_control:true}])",t.context);
+  refresh();
+  assert.match(coverage(),/DeepSeek Harness/);assert.match(coverage(),/仅有历史记录/);
+  assert.doesNotMatch(coverage(),/最近动作|Claude Code|Codex MCP/);
+  assert.match(t.document.getElementById('coverage-sync').textContent,/同步于/);
+  row.readiness='receiving';row.events_since_start=1;row.receipts_since_start=1;refresh();
+  assert.match(coverage(),/已收到动作与回执/);assert.match(coverage(),/最近动作/);
+  row.events_since_start=2;refresh();assert.match(coverage(),/检查 2/);
+  row.state='disabled';row.readiness='disabled';refresh();assert.doesNotMatch(coverage(),/DeepSeek/);
+  row.state='observed';row.readiness='checks_only';row.capabilities.receipt=false;refresh();
+  assert.doesNotMatch(coverage(),/回执 1/);
+  t.offline(true);await vm.runInContext("token='fixture';refresh()",t.context);
+  assert.doesNotMatch(coverage(),/DeepSeek/);
+  assert.match(t.document.getElementById('coverage-sync').textContent,/离线/);
+  refresh();assert.match(coverage(),/DeepSeek/);
 });
 
 test('batch connection verification maps Codex and waits for an explicit click',async()=>{
@@ -1131,7 +1283,7 @@ function setupOnboardingRace(){
     if(path==='/api/discovery')value={clients:[{id:'claude',name:'Claude',detected:true,integration_available:true,paths:['fixture/path']}]};
     else if(path==='/api/onboarding/plan')value=planHandler?await planHandler(body):{plan_id:'p',expires_in:300,clients:[],note:'preview'};
     else if(path==='/api/onboarding/apply')value=applyHandler?await applyHandler(body):{results:[]};
-    else value={events:[],sessions:[],connections:[],integrations:[],diagnostics:[],modes:{}};
+    else value={generated_at:'2026-11-03T00:00:01Z',service_started_at:'boot',events:[],sessions:[],connections:[],integrations:[],diagnostics:[],modes:{}};
     return {ok:true,json:async()=>value};
   };
   t.calls=calls;t.planHandler=fn=>{planHandler=fn;};t.applyHandler=fn=>{applyHandler=fn;};
@@ -1293,12 +1445,13 @@ test('a previously strict client requires an explicit acknowledgement on reconne
   assert.deepEqual(t.calls.find(c=>c.path.endsWith('/apply')).body,{plan_id:'strict',confirmed:true,protect_ack:true});
 });
 
-test('unchanged clients go directly to verification without a write',async()=>{
+test('unchanged clients return to normal work without a write or a second button',async()=>{
   const t=setupOnboardingRace(),host=await t.scan();
   t.planHandler(()=>({plan_id:'keep',clients:[{name:'Claude',change_kind:'keep',configured_mode:'protect',path:'fixture'}]}));
   await host.children.find(e=>e.textContent==='预览全局接入').onclick();
   const plan=host.children.at(-1);
-  assert.ok(plan.children.some(c=>c.textContent==='检查接入是否生效'));
+  assert.ok(!plan.children.some(c=>c.textContent==='检查接入是否生效'));
+  assert.ok(plan.children.some(el=>el.textContent?.includes('已有接入')));
   assert.ok(!plan.children.some(c=>c.textContent==='确认接入'||c.className==='scan-caution'));
   assert.equal(t.calls.some(c=>c.path.endsWith('/apply')),false);
 });
@@ -1319,7 +1472,7 @@ test('verification ignores unrelated reads and terminal actions then follows the
   t.context.fixture={generated_at:'2026-11-03T00:00:03Z',service_started_at:'boot',events:[event],diagnostics:[]};
   vm.runInContext("connected=true;connectionChecks.set('claude',{started:'2026-11-03T00:00:01Z',service:'boot',adapter:'claude-hook'})",t.context);
   const tick=()=>{vm.runInContext('renderConnectionChecks(fixture)',t.context);return JSON.stringify(t.document.getElementById('connection-verification').children);};
-  for(const targets of [[],['arbitrary.txt'],['README.md.cmd'],['readme.md','more'],['.env']]){
+  for(const targets of [[],['arbitrary.txt'],['README.md.cmd'],['ticket.txt.cmd'],['readme.md','more'],['.env']]){
     event.action_preview={targets};assert.match(tick(),/不匹配或不可见/);
     assert.equal(vm.runInContext("connectionChecks.get('claude').eventId",t.context),undefined);
   }
@@ -1331,6 +1484,8 @@ test('verification ignores unrelated reads and terminal actions then follows the
   t.context.fixture.generated_at='2026-11-03T00:00:35Z';
   assert.match(tick(),/超过 30 秒/);
   event.execution_state='succeeded';assert.match(tick(),/成功回执均已收到/);
+  vm.runInContext("connectionChecks.set('claude',{started:'2026-11-03T00:00:01Z',service:'boot',adapter:'claude-hook'})",t.context);
+  event.action_preview={targets:['ticket.txt']};assert.match(tick(),/成功回执均已收到/);
   vm.runInContext('applyPrivacy(true)',t.context);
   assert.equal(vm.runInContext('connectionChecks.size',t.context),0);
   assert.equal(t.document.getElementById('connection-verification').children.length,0);

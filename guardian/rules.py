@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 PACK=json.loads((Path(__file__).with_name('rules.json')).read_text(encoding='utf-8'))
 VERSION=PACK['version']+'-'+hashlib.sha256(json.dumps(PACK,sort_keys=True).encode()).hexdigest()[:12]
-ALIASES={'powershell':'Bash','bash':'Bash','exec_command':'Bash','shell_command':'Bash','shell':'Bash','run_shell_command':'Bash',
+ALIASES={'pwsh':'Bash','powershell':'Bash','bash':'Bash','exec_command':'Bash','shell_command':'Bash','shell':'Bash','run_shell_command':'Bash',
          'read':'Read','read_file':'Read','write':'Write','write_file':'Write','edit':'Edit','replace':'Edit'}
 # Bind grants to normalization and bounded command interpretation as well as the pack.
 VERSION+='-tools11'

@@ -7,12 +7,16 @@ import json
 import sys
 import urllib.request
 import uuid
+if __package__:
+    from .service_endpoint import resolve_port
+else:
+    from service_endpoint import resolve_port
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--token-file', required=True)
-    parser.add_argument('--port', type=int, default=8765)
+    parser.add_argument('--port', type=int)
     parser.add_argument('--mode', choices=['protect','observe'], default='protect')
     args = parser.parse_args()
     session = 'mcp-demo-'+str(uuid.uuid4())
@@ -41,7 +45,8 @@ def main():
                 with open(args.token_file, encoding='utf-8') as stream:
                     token = stream.read().strip()
                 body = {'tool':request['params']['name'],'session':session,'call_id':str(uuid.uuid4()),'mode':args.mode}
-                http = urllib.request.Request(f'http://127.0.0.1:{args.port}/api/mcp/demo',json.dumps(body).encode(),
+                port=resolve_port(args.token_file,args.port)
+                http = urllib.request.Request(f'http://127.0.0.1:{port}/api/mcp/demo',json.dumps(body).encode(),
                     {'Authorization':'Bearer '+token,'Content-Type':'application/json'})
                 with opener.open(http,timeout=3) as response:
                     outcome = json.load(response)

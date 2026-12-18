@@ -1,6 +1,10 @@
-param([int]$Port = 8765,[switch]$Force)
+param([ValidateRange(1,65535)][int]$Port = 8765,[switch]$Force)
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path $PSScriptRoot -Parent
+if(-not $PSBoundParameters.ContainsKey('Port')) {
+    . (Join-Path $PSScriptRoot 'runtime.ps1')
+    $Port=Get-GuardianPort -ProjectRoot $projectRoot
+}
 $pidFile = Join-Path $projectRoot ".local/server-$Port.pid"
 if (-not (Test-Path -LiteralPath $pidFile)) { Write-Output 'No recorded Guardian process.'; exit 0 }
 $guardianPid = [int](Get-Content -LiteralPath $pidFile -Raw)

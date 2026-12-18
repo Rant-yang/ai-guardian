@@ -35,11 +35,13 @@ def main():
             mode=json.loads(policy.read_text(encoding='utf-8')).get('codex-hook','observe')
             if mode not in ('observe','protect'):raise ValueError('invalid mode')
         if not isinstance(payload,dict):raise ValueError('invalid payload')
-        normalize(payload)
+        action=normalize(payload)
         if post:
             summary=scan_output(payload.get('tool_response'))
             payload={key:payload[key] for key in ('session_id','tool_use_id','tool_name','tool_input','hook_event_name')}
             payload['output_scan']=summary
+        else:
+            payload=dict(action,hook_event_name='PreToolUse')
         token=Path(args.token_file).read_text(encoding='utf-8').strip()
         port=resolve_port(args.token_file,args.port)
         request=urllib.request.Request(f'http://127.0.0.1:{port}/api/codex/check',

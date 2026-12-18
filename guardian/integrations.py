@@ -18,7 +18,8 @@ from scripts.install_opencode import manage as opencode_manage
 
 ROOT = Path(__file__).resolve().parent.parent
 LOCK = threading.RLock()
-CLIENTS = {'pi':'Pi（实验接入）', 'qoder':'Qoder CLI（实验接入）', 'claude':'Claude Code', 'gemini':'Gemini CLI', 'opencode':'OpenCode', 'codex':'Codex MCP 演示'}
+CLIENTS = {'deepseek-harness':'DeepSeek Harness（实验接入）', 'qwen':'通义 Qwen Code（实验接入）',
+           'pi':'Pi（实验接入）', 'qoder':'Qoder CLI（实验接入）', 'claude':'Claude Code', 'gemini':'Gemini CLI', 'opencode':'OpenCode', 'codex':'Codex MCP 演示'}
 
 
 def powershell_launcher(script):
@@ -78,6 +79,9 @@ def manage(client, action, home=None, *, target_path=None):
     if client not in CLIENTS or action not in ('status','install','uninstall'):raise ValueError('不支持的接入操作')
     home=Path(home) if home else Path.home()
     with LOCK:
+        if client=='deepseek-harness':
+            from .adapter_registry import operate
+            return operate(client,action,home,bound_target=target_path)
         if client=='pi':
             from .adapter_registry import target
             from scripts.install_pi import manage as pi_manage

@@ -4,27 +4,39 @@ from pathlib import Path
 import shutil
 from .client_catalog import CLIENTS
 from .adapter_registry import available, target
-from .discovery_paths import install_directories
+from .discovery_paths import install_directories, fixed_drives, extra_directories, client_directories
 from .adapter_contracts import capabilities, native_adapter
 from .installation_identity import configuration_scope, identity
 
 
-def scan(home=None, environ=None, which=None):
+def scan(home=None, environ=None, which=None, *, folder=None, drives=None):
+    if drives is None:
+        drives=fixed_drives() if environ is None or folder is not None else ()
+    additional=extra_directories(drives,folder)
     home=Path(home) if home else Path.home()
     env=os.environ if environ is None else environ
     resolve=(lambda command:shutil.which(command,path=env.get('PATH',env.get('Path','')))) if which is None else which
     directories,scan_warnings,local=install_directories(home,env)
+    existing=[]
+    for source,path in directories:
+        try:
+            if path.is_dir():existing.append((source,path))
+        except OSError:
+            scan_warnings.append(source+' 入口目录不可读取')
     rows=[]
     for spec in CLIENTS:
         client,name,config,coverage=spec.id,spec.name,spec.config,spec.coverage
         candidates={};limited=bool(scan_warnings)
+        locations=[*existing,*client_directories(additional,spec)]
         for command in (spec.command,*spec.aliases):
             try:entry=resolve(command)
             except (OSError,ValueError):entry=None;limited=True
             if entry:candidates.setdefault(Path(entry),('PATH',command))
-            for source,directory in directories:
+            for source,directory in locations:
                 for suffix in ('.cmd','.exe','.bat','.ps1',''):
-                    candidates.setdefault(directory/(command+suffix),(source,command))
+                    path=directory/(command+suffix)
+                    if source=='指定目录':candidates[path]=(source,command)
+                    else:candidates.setdefault(path,(source,command))
         if client=='ollama':candidates.setdefault(local/'Programs/Ollama/ollama.exe',('desktop-install','ollama'))
         configs=[home/config] if config else []
         scopes=[];target_error=False
@@ -59,4 +71,5 @@ def scan(home=None, environ=None, which=None):
         integration_available=False,integration_state='manual_verification',
         detected=False,paths=[],native_connected=False,coverage='需独立验证桌面运行时；CLI 检测结果不代表桌面接入。'))
     return dict(read_only=True,external_config_writes=False,clients=rows,scan_warnings=scan_warnings,
-                message='统一扫描 PATH、常见包管理器和有界版本目录，不保证发现所有安装方式。发现入口不等于接入；仅已有适配器的客户端可勾选。不运行客户端、不修改配置、不读取对话或密钥。')
+                folder_matches=sum(any(item['source']=='指定目录' for item in row.get('discovery_evidence',[])) for row in rows),
+                message='检查 PATH、包管理器和本地固定盘常见目录，不遍历整盘。只识别入口，不执行程序、不修改配置。发现后仍需接入和验证。')

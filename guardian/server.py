@@ -13,11 +13,12 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from .engine import Engine
+from .action_context import ActionContext
 from .connections import Connections
 from .integrations import manage as manage_integration, snapshot as integration_snapshot
 from .overview import build as build_overview, compact_event
 from .adapter_contracts import presentation_catalog
-from .policy import Policy
+from .policy import Policy, MODES
 from .presentation import Presentation
 from .rules import catalog
 from .discovery import scan
@@ -40,7 +41,7 @@ except (OSError,ValueError): SOURCE_AT_IMPORT=None
 
 ROOT = Path(__file__).resolve().parent.parent
 ADAPTER_POST_ROUTES=frozenset(('/api/check','/api/codex/check','/api/opencode/check',
-    '/api/gemini/check','/api/qoder/check','/api/pi/check','/api/native-confirmation','/api/receipt','/api/opencode/heartbeat','/api/opencode/navigation-result','/api/mcp/demo'))
+    '/api/gemini/check','/api/qoder/check','/api/qwen/check','/api/dsh/check','/api/pi/check','/api/native-confirmation','/api/receipt','/api/opencode/heartbeat','/api/opencode/navigation-result','/api/mcp/demo'))
 
 
 class Server(BoundedHTTPServer):
@@ -70,14 +71,22 @@ class Server(BoundedHTTPServer):
         self.reviewer=Reviewer(engine,model_slot=self.model_slot,before_model=self.semantic.invalidate_preparation)
         self.locator_store=LocatorStore(Path(policy_path).with_name('source-locations.sqlite3')) if policy_path else None
         self.origins=Origins(self.locator_store)
+        self.contexts=ActionContext()
         self.navigation=Navigation(self.locator_store)
         self.history_lock=threading.Lock()
 
-    def evaluate(self,payload,source_pid=None,source_resume_available=False,**options):
-        semantic=self.semantic.evaluate(payload,options.get('adapter','claude-hook'),demo=options.get('demo',False))
+    def evaluate(self,payload,source_pid=None,source_resume_available=False,instance_id=None,**options):
+        adapter=options.get('adapter','claude-hook')
+        demo=options.get('demo',False)
+        semantic=self.semantic.evaluate(payload,adapter,demo=demo)
         with self.history_lock:
+            if not demo:
+                options['mode']=self.policy.resolve(adapter,options.get('mode','observe'))
             event=self.engine.evaluate(payload,semantic=self.semantic.finalize(semantic),**options)
+            self.contexts.remember(event,payload)
             self.origins.remember(event,payload.get('session_id'),source_pid,resume_available=source_resume_available)
+            if adapter=='opencode-plugin' and not demo:
+                self.navigation.remember(event,payload.get('session_id'),instance_id)
             return event
 
     def server_close(self):
@@ -173,11 +182,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, self.server.integrations())
         if self.path in ('/api/overview','/api/overview/compact'):
             compact=self.path.endswith('/compact')
+            modes=self.server.policy.snapshot()
             overview=build_overview(self.server.engine.events(),self.server.connections.snapshot(),self.server.integrations(),
-                started_at=self.server.started_at,modes=self.server.policy.snapshot())
-            overview['modes']=self.server.policy.snapshot()
+                started_at=self.server.started_at,modes=modes)
+            overview['modes']=modes
+            overview['supported_modes']=MODES
             overview['adapter_catalog']=presentation_catalog()
             overview['presentation']=self.server.presentation.snapshot()
+            if not compact and not overview['presentation']['privacy_mode']:
+                self.server.contexts.attach(overview['events'])
             if not compact:overview['rulebook']=catalog()
             overview['storage']=self.server.engine.storage_status()
             if not compact:overview['semantic_gate']=self.server.semantic.snapshot()
@@ -239,6 +252,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200,{'ticket':ticket})
             if self.path == '/api/integrations':
                 return self.reply(403,{'error':'external configuration changes disabled by local owner'})
+            if self.path == '/api/discovery/folder':
+                if self.server.presentation.snapshot()['privacy_mode']:
+                    return self.reply(409,{'error':'exit presentation privacy before discovery'})
+                if not isinstance(data.get('folder'),str):
+                    return self.reply(400,{'error':'missing folder'})
+                try:
+                    return self.reply(200,scan(folder=data['folder']))
+                except (OSError,ValueError):
+                    return self.reply(400,{'error':'invalid local folder'})
             if self.path == '/api/onboarding/plan':
                 return self.reply(200,self.server.onboarding.preview(data.get('clients'),data.get('action','install'),
                                                                     modes=self.server.policy.snapshot()))
@@ -259,6 +281,8 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == '/api/source/prepare':
                 return self.reply(200,{'foreground_process_id':os.getpid()})
             if self.path == '/api/source/open':
+                if self.server.presentation.snapshot()['privacy_mode']:
+                    return self.reply(409,{'error':'exit presentation privacy before navigating'})
                 event=self.server.engine.get_event(data.get('event_id'))
                 if event.get('source_adapter')=='opencode-plugin' and not event['is_demo']:
                     result=self.server.navigation.request(event['event_id'])
@@ -273,6 +297,7 @@ class Handler(BaseHTTPRequestHandler):
                 with self.server.history_lock:
                     ids=self.server.reviewer.clear_history(data.get('plan_id'),data.get('confirmed'))
                     self.server.origins.forget(ids)
+                    self.server.contexts.forget(ids)
                     self.server.navigation.forget(ids)
                 return self.reply(200,{'deleted':len(ids),'related_authorizations_removed':True})
             if self.path == '/api/onboarding/apply':
@@ -290,7 +315,7 @@ class Handler(BaseHTTPRequestHandler):
                         stdout=log,stderr=log,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
                 return self.reply(200,{'launched':True,'kind':'native_overlay'})
             if self.path == '/api/policy':
-                if data.get('adapter') not in self.server.policy.snapshot() or data.get('mode') not in ('observe','protect'):
+                if data.get('adapter') not in self.server.policy.snapshot() or data.get('mode') not in MODES:
                     raise ValueError('Unsupported mode or client')
                 with self.server.history_lock:
                     self.server.engine.revoke_approvals()
@@ -316,29 +341,26 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == '/api/opencode/navigation-result':
                 return self.reply(200,self.server.navigation.acknowledge(data))
             if self.path == '/api/check':
-                return self.reply(200, self.server.evaluate(data['payload'], mode=self.server.policy.resolve('claude-hook',data.get('mode', 'protect')),source_pid=data.get('source_pid')))
+                return self.reply(200, self.server.evaluate(data['payload'], mode=data.get('mode','protect'),source_pid=data.get('source_pid')))
             if self.path == '/api/codex/check':
                 payload=data['payload']
                 normalized=normalize_codex(payload)
                 if payload['hook_event_name']=='PostToolUse':
                     return self.reply(200,self.server.engine.receipt('codex-hook',normalized['session_id'],normalized['tool_use_id'],'tool_returned',payload.get('output_scan')))
                 return self.reply(200,self.server.evaluate(normalized,
-                    mode=self.server.policy.resolve('codex-hook','observe'),adapter='codex-hook',source_pid=data.get('source_pid')))
+                    adapter='codex-hook',source_pid=data.get('source_pid')))
             if self.path == '/api/opencode/check':
-                semantic=self.server.semantic.evaluate(data['payload'],'opencode-plugin')
-                with self.server.history_lock:
-                    event=self.server.engine.evaluate(data['payload'],semantic=self.server.semantic.finalize(semantic),mode=self.server.policy.resolve('opencode-plugin',data.get('mode','observe')),adapter='opencode-plugin')
-                    self.server.origins.remember(event,data['payload'].get('session_id'),data.get('source_pid'))
-                    self.server.navigation.remember(event,data['payload'].get('session_id'),data.get('instance_id'))
-                return self.reply(200,event)
+                return self.reply(200,self.server.evaluate(data['payload'],adapter='opencode-plugin',
+                    mode=data.get('mode','observe'),source_pid=data.get('source_pid'),instance_id=data.get('instance_id')))
             if self.path == '/api/pi/check':
                 return self.reply(200, self.server.evaluate(data['payload'], source_pid=data.get('source_pid'),
                     source_resume_available=data.get('resume_available') is True,
-                    mode=self.server.policy.resolve('pi-extension',data.get('mode', 'observe')), adapter='pi-extension'))
-            if self.path == '/api/qoder/check':
-                return self.reply(200, self.server.evaluate(data['payload'], mode=self.server.policy.resolve('qoder-hook',data.get('mode', 'observe')), adapter='qoder-hook'))
-            if self.path == '/api/gemini/check':
-                return self.reply(200, self.server.evaluate(data['payload'], mode=self.server.policy.resolve('gemini-hook',data.get('mode', 'observe')), adapter='gemini-hook'))
+                    mode=data.get('mode','observe'), adapter='pi-extension'))
+            if self.path == '/api/dsh/check':
+                return self.reply(200,self.server.evaluate(data['payload'],mode=data.get('mode','observe'),adapter='dsh-plugin'))
+            if self.path in ('/api/qoder/check','/api/gemini/check','/api/qwen/check'):
+                return self.reply(200,self.server.evaluate(data['payload'], mode=data.get('mode','observe'),
+                    adapter=self.path.split('/')[2]+'-hook'))
             if self.path == '/api/ollama/demo':
                 model = data.get('model','qwen3:8b')
                 if model not in ('qwen3:8b','qwen3.5:latest'):

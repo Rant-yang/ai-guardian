@@ -50,15 +50,21 @@ class PreviewPackageTests(unittest.TestCase):
         content,_=build()
         with zipfile.ZipFile(io.BytesIO(content)) as archive:
             for name in ('setup.ps1','guardian/server.py','guardian/semantic_gate.py','guardian/rules.json',
-                         'Check.cmd','Disconnect.cmd','Stop.cmd','Feedback.cmd','TRIAL.md','trial/sample.txt',
+                         'Check.cmd','Disconnect.cmd','Stop.cmd','Feedback.cmd','TRIAL.md',
                          'guardian/maintenance.py','scripts/maintenance.ps1','docs/maintenance.md',
                          'scripts/runtime.ps1','scripts/install_codex_hooks.py','integrations/opencode/guardian.mjs',
                          'docs/quick-start.md','docs/preview-packaging.md','docs/opencode-patch-verification.json',
                          'scripts/verify_opencode_patch.py','scripts/verify_claude_local.py','scripts/verify_codex_patch.py',
                          'docs/codex-patch-verification.json',
                          'web/app.js','web/deep-space.webp','web/orb.js','web/viz.js','web/index.html','docs/guardian-console.png',
-                         'docs/guardian-preview.webp'):
+                         'docs/guardian-preview.webp','docs/setup-scan.png','docs/setup-choose.png',
+                         'docs/setup-status.png','docs/media-notices.md'):
                 self.assertIn(name,archive.namelist())
+            for name in archive.namelist():
+                self.assertFalse(name.startswith('trial/'))
+                self.assertNotIn(name,('Test-Guardian.cmd','scripts/new-trial.ps1','docs/user-acceptance.md','tests/test_trial_practice.py'))
+            for name in ('README.md','TRIAL.md','docs/quick-start.md','web/index.html','web/app.js'):
+                self.assertNotRegex(archive.read(name).decode('utf8'), r'Test-Guardian[.]cmd|试做小任务|复制练习任务|trial/sample[.]txt|Coffee-Shop')
 
     def test_extra_or_modified_archive_content_rejected(self):
         content,_=build()

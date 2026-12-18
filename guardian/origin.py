@@ -4,9 +4,18 @@ import os
 import re
 import threading
 import time
-import uuid
 from .source_window import SourceWindows
 from .adapter_contracts import capabilities
+
+UUID_PATTERN = re.compile(r'[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}')
+
+
+def valid_session(adapter, session):
+    if not isinstance(session,str):return False
+    if adapter in ('codex-hook','claude-hook'):
+        return bool(UUID_PATTERN.fullmatch(session))
+    if adapter=='opencode-plugin':return bool(re.fullmatch(r'ses_[A-Za-z0-9]{8,128}',session))
+    return adapter=='pi-extension' and pi_session_id(session)
 
 
 def pi_session_id(value):
@@ -26,16 +35,7 @@ class Origins:
     def remember(self,event,session,source_pid=None,*,resume_available=False):
         if event.get('is_demo'):return
         adapter=event.get('source_adapter')
-        if not isinstance(session,str):return
-        if adapter in ('codex-hook','claude-hook'):
-            try:
-                if str(uuid.UUID(session))!=session.lower():return
-            except ValueError:return
-        elif adapter=='opencode-plugin':
-            if not re.fullmatch(r'ses_[A-Za-z0-9]{8,128}',session):return
-        elif adapter=='pi-extension':
-            if not pi_session_id(session):return
-        else:return
+        if not valid_session(adapter,session):return
         with self.lock:
             if event['event_id'] in self.rows:return
             self.rows[event['event_id']]=(adapter,session,time.monotonic()+86400)
@@ -67,10 +67,7 @@ class Origins:
                     value,remaining=saved
                     if isinstance(value,list) and len(value)==3:
                         adapter,session,window=value
-                        valid=(isinstance(session,str) and (
-                            adapter in ('claude-hook','codex-hook') and re.fullmatch(r'[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}',session)
-                            or adapter=='opencode-plugin' and re.fullmatch(r'ses_[A-Za-z0-9]{8,128}',session)
-                            or adapter=='pi-extension' and pi_session_id(session)))
+                        valid=valid_session(adapter,session)
                         if valid:
                             row=(adapter,session,time.monotonic()+remaining)
                             self.rows[event['event_id']]=row
@@ -98,7 +95,7 @@ class Origins:
                 return result
             if adapter=='codex-hook':
                 if event['event_id'] in self.window_rows:
-                    return {'kind':'manual_resume','command':'codex resume '+session,
+                    return {'kind':'manual_resume','command':'codex resume '+session,'uri':'codex://threads/'+session,
                         'message':'已识别关联终端，尝试返回原终端窗口；具体标签页仍需核对。恢复命令仅供手动使用。'}
                 return {'kind':'codex_thread','uri':'codex://threads/'+session,'command':'codex resume '+session,
                     'message':'使用 Codex 桌面会话链接。客户端是否显示该会话仍需你核对；不会发送提示词或恢复执行。'}
@@ -108,7 +105,7 @@ class Origins:
 
     def open(self,event):
         target=self.locate(event)
-        if target['kind']=='manual_resume' and event.get('source_adapter') in ('claude-hook','codex-hook','opencode-plugin','pi-extension'):
+        if target['kind']=='manual_resume':
             with self.lock:window=self.window_rows.get(event['event_id'])
             if window:
                 result=self.windows.activate(window)
@@ -124,4 +121,4 @@ class Origins:
         try:os.startfile(target['uri'])
         except OSError:return {**target,'requested':False,'message':'系统未能打开 Codex 会话链接。可在桌面会话列表手动定位，或在已安装 Codex CLI 的终端手动使用下方恢复命令；不会自动执行。'}
         return {**target,'requested':True,'visible_session_verified':False,
-            'message':'已向 Codex 发出打开原会话的请求；未自动发送消息或恢复动作。请核对客户端显示的会话。'}
+                'message':'已请求 Codex 打开对话，无法确认当前可见的会话。可直接在上方核对动作来源。'}

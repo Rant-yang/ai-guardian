@@ -8,7 +8,7 @@ ADAPTERS=INTEGRATION_ADAPTERS
 def compact_event(event):
     """Only fields consumed by compact lists, filters, alerts and event navigation."""
     keys=('event_id','session_id','is_demo','source_adapter','adapter_id','occurred_at','tool_name',
-          'mode','verdict','findings','execution_state','enforcement_status','approval_status',
+          'mode','policy_mode','verdict','findings','execution_state','enforcement_status','approval_status',
           'approval_revocation_reason','decision_state','native_confirmation','output_scan_at','output_scan',
           'source_navigation','user_feedback')
     result={key:event[key] for key in keys if key in event}
@@ -41,6 +41,7 @@ def build(events,connections,integrations,*,started_at=None,now=None,modes=None)
         real=sorted((e for e in events if e.get('source_adapter',e.get('adapter_id'))==adapter and not e['is_demo']),
                     key=lambda e:e['occurred_at'],reverse=True)
         observed=real[0] if real else None
+        last_mode=observed.get('policy_mode',observed.get('mode')) if observed else None
         current=[e for e in real if timestamp(e['occurred_at']) and
                  (started_at is None or timestamp(e['occurred_at'])>=started_at)]
         receipts=[e for e in real if e.get('execution_state') in ('blocked','tool_returned','succeeded','failed')]
@@ -81,7 +82,7 @@ def build(events,connections,integrations,*,started_at=None,now=None,modes=None)
         elif stale_revision:readiness='adapter_refresh_required'
         elif not current:readiness='awaiting_event' if not observed else 'history_only'
         elif overdue:readiness='receipt_gaps'
-        elif (modes or {}).get(adapter) and observed.get('mode')!=(modes or {})[adapter]:readiness='mode_unverified'
+        elif (modes or {}).get(adapter) and last_mode!=(modes or {})[adapter]:readiness='mode_unverified'
         elif not receipt_supported:readiness='checks_only'
         elif not online and observed and timestamp(observed['occurred_at']) and (now-timestamp(observed['occurred_at'])).total_seconds()>300:readiness='idle_unverified'
         else:readiness='receiving' if any(e in receipts for e in current) else 'awaiting_receipt'
@@ -115,7 +116,7 @@ def build(events,connections,integrations,*,started_at=None,now=None,modes=None)
             receipt_gap_event_ids=[e['event_id'] for e in overdue[:10]],
             generic_only_in_window=sum(e.get('rule_coverage',{}).get('level')=='generic_only' for e in real),
             heartbeat_supported=heartbeat,receipt_supported=receipt_supported,trust_status='unknown',
-            configured_mode=(modes or {}).get(adapter),last_observed_mode=observed.get('mode') if observed else None,
+            configured_mode=(modes or {}).get(adapter),last_observed_mode=last_mode,
             next_step=next_steps[readiness],
             configuration_issues=item.get('configuration_issues',[]),
             coverage=item.get('coverage','配置不可用'),enforcement_verified=False))

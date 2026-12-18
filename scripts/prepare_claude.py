@@ -8,11 +8,12 @@ from pathlib import Path
 root = Path(__file__).resolve().parent.parent
 parser = argparse.ArgumentParser()
 parser.add_argument('--mode', choices=['protect', 'observe'], default='observe')
-parser.add_argument('--port', type=int, default=8765)
+parser.add_argument('--port', type=int)
 options = parser.parse_args()
 # Claude command hooks run under the configured shell (normally Git Bash on Windows).
 command = shlex.join([Path(sys.executable).as_posix(), (root/'guardian'/'hook.py').as_posix(),
-    '--token-file', (root/'.local'/'access-token').as_posix(), '--port', str(options.port), '--mode', options.mode])
+    '--token-file', (root/'.local'/'access-token').as_posix(),
+    *(['--port', str(options.port)] if options.port is not None else []), '--mode', options.mode])
 settings = {'hooks': {'PreToolUse': [{'matcher': '', 'hooks': [
     {'type': 'command', 'command': command, 'timeout': 5}]}]}}
 target = root / '.local' / 'claude-guardian.settings.json'

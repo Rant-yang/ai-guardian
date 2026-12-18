@@ -17,7 +17,8 @@ def normalize(payload):
         # Keep exact input keys, types and argv boundaries for one-use grants.
         # Rule-only normalization belongs in rules.rule_input, never here.
     result['tool_input']=args
-    if 'cwd' in payload:result['cwd']=payload['cwd']
+    for key in ('cwd','turn_id','prompt_id'):
+        if key in payload:result[key]=payload[key]
     return result
 
 

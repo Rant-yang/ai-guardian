@@ -1,3 +1,18 @@
+function Get-GuardianPort {
+    param([string]$ProjectRoot)
+    $path=Join-Path $ProjectRoot '.local/service-endpoint.json'
+    if(-not (Test-Path -LiteralPath $path)) { return 8765 }
+    $file=Get-Item -LiteralPath $path
+    if($file.Length -gt 4096 -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Invalid Guardian endpoint file.' }
+    $data=Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
+    if($data -is [array] -or ($data.version -isnot [int] -and $data.version -isnot [long]) -or $data.version -ne 1 -or
+       $data.host -isnot [string] -or $data.host -ne '127.0.0.1' -or
+       ($data.port -isnot [int] -and $data.port -isnot [long]) -or $data.port -lt 1 -or $data.port -gt 65535) {
+        throw 'Invalid Guardian endpoint descriptor. No connection attempted.'
+    }
+    return [int]$data.port
+}
+
 function Get-GuardianPython {
     param([string]$ProjectRoot,[switch]$AllowRepair)
     $managed = Join-Path $ProjectRoot '.venv\Scripts\python.exe'

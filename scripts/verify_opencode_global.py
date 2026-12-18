@@ -8,10 +8,13 @@ import os
 from pathlib import Path
 import socket
 import subprocess
+import sys
 import time
 import urllib.request
 
 ROOT=Path(__file__).resolve().parent.parent
+sys.path.insert(0,str(ROOT))
+from guardian.service_endpoint import resolve_port
 
 
 def main():
@@ -38,7 +41,8 @@ def main():
                             response.read()
                     except Exception:
                         pass
-                    request=urllib.request.Request('http://127.0.0.1:8765/api/connections',headers={'Authorization':'Bearer '+token})
+                    guardian_port=resolve_port(ROOT/'.local/admin-token')
+                    request=urllib.request.Request(f'http://127.0.0.1:{guardian_port}/api/connections',headers={'Authorization':'Bearer '+token})
                     with opener.open(request,timeout=3) as response:
                         rows=json.load(response)
                     hashes={hashlib.sha256(str(folder).encode()).hexdigest()[:16],

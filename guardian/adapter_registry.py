@@ -28,7 +28,12 @@ def _pi_extension(spec,home,target,action):
     return manage(target,action)
 
 
-HANDLERS={'pi-extension':_pi_extension,'json-hooks':_json_hooks,'codex-hooks':_codex_hooks,'opencode-plugin':_opencode_plugin}
+def _dsh_plugin(spec, home, target, action):
+    from .dsh_install import manage
+    return manage(target,action)
+
+
+HANDLERS={'dsh-plugin':_dsh_plugin,'pi-extension':_pi_extension,'json-hooks':_json_hooks,'codex-hooks':_codex_hooks,'opencode-plugin':_opencode_plugin}
 SPECS={spec.id:spec for spec in CLIENTS}
 
 
@@ -68,7 +73,7 @@ def preflight(client, state):
     from .adapter_contracts import capabilities, native_adapter
     spec=descriptor(client)
     caps=capabilities(native_adapter(client))
-    plugin=spec.adapter in ('pi-extension','opencode-plugin')
+    plugin=spec.adapter in ('pi-extension','opencode-plugin','dsh-plugin')
     warnings=list(state.get('warnings',[]))
     if plugin:
         warnings.append('仅检查 Guardian 扩展文件；其他插件及其加载顺序尚未验证，配置完成后需验证真实动作。')

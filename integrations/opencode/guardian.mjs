@@ -108,7 +108,7 @@ export default async function GuardianPlugin({client, directory} = {}, registrat
         // No automatic approval or replay: review is conservatively stopped in this adapter.
         throw Error('Guardian stopped this tool: '+event.findings.join(', ')+(event.verdict==='review'?'. Review in Guardian; after one-time authorization, explicitly retry the identical action in this session within 5 minutes.':'. This action is denied.'));
       }
-      if (event.findings.length) await log('Guardian warning: '+event.findings.join(', '));
+      if (event.findings.length && event.policy_mode!=='critical') await log('Guardian warning: '+event.findings.join(', '));
     },
     'tool.execute.after': async (input,output) => { await receipt(input,'tool_returned',scanOutput(output?.output)); },
   };

@@ -1,11 +1,11 @@
 [
   {
-    "directory": "D:\\defence_agent\\.local\\global-smoke\\a",
+    "directory": ".local\\global-smoke\\a",
     "global_plugin_registered": true,
     "model_requests_sent": 0
   },
   {
-    "directory": "D:\\defence_agent\\.local\\global-smoke\\b",
+    "directory": ".local\\global-smoke\\b",
     "global_plugin_registered": true,
     "model_requests_sent": 0
   }

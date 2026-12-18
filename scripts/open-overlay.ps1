@@ -1,7 +1,7 @@
 $ErrorActionPreference='Stop'
 $projectRoot=Split-Path $PSScriptRoot -Parent
 try {
-& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'start-background.ps1')
+& (Join-Path $PSScriptRoot 'start-background.ps1')
 if($LASTEXITCODE -ne 0){throw 'Guardian backend failed to start.'}
 . (Join-Path $PSScriptRoot 'runtime.ps1')
 $pythonExe=Get-GuardianPython -ProjectRoot $projectRoot

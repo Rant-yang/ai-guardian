@@ -79,6 +79,9 @@ class Onboarding:
                        'merge':'备份并追加 Guardian 钩子','upgrade':'备份并升级兼容启动入口',
                        'repair':'备份并补齐接入配置','remove':'删除 Guardian 专用扩展' if plugin else '备份后仅移除 Guardian 钩子'}[change]
                 mode=(modes or {}).get(native_adapter(client),'observe')
+                if client=='deepseek-harness':
+                    label={'create':'新建用户级 Cordis 补丁并注册 Guardian 插件',
+                           'merge':'备份并加入 Guardian 插件','remove':'备份并移除 Guardian 插件注册'}.get(change,label)
                 rows.append(dict(id=client,name=SUPPORTED[client],path=str(target),
                     change=label,change_kind=change,configured_mode=mode,
                     backup=change in ('merge','repair','upgrade') or (change=='remove' and not plugin),

@@ -10,7 +10,13 @@ import urllib.request
 from urllib.parse import urlencode
 
 ROOT=Path(__file__).resolve().parent.parent
-ORIGIN='http://127.0.0.1:8765'
+if __package__:
+    from .service_endpoint import resolve_port
+else:
+    from service_endpoint import resolve_port
+
+# Keep the native window and its navigation guard on the same origin.
+ORIGIN=f"http://127.0.0.1:{resolve_port(ROOT/'.local/admin-token')}"
 
 
 def recover_position(bounds,workareas):

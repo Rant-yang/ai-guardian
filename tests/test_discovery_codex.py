@@ -8,6 +8,33 @@ from guardian.codex_adapter import normalize, decision_output
 from guardian.engine import Engine
 
 class DiscoveryCodexTests(unittest.TestCase):
+    def test_fixed_disks_custom_npm_prefix_and_manual_directory(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            drive=root/'second'
+            custom=drive/'自行安装'/'Qwen Tools'
+            for entry in (drive/'Apps/DeepSeek Harness/bin/dsh.cmd',drive/'npm-cache-prefix/qodercli.cmd',
+                          custom/'node_modules/.bin/qwen.cmd',drive/'Apps/unrelated/claude.exe'):
+                entry.parent.mkdir(parents=True,exist_ok=True)
+                entry.write_text('not executable')
+            def discover(**opts):
+                return {r['id']:r for r in scan(root/'home',{'NPM_CONFIG_PREFIX':str(drive/'npm-cache-prefix')},
+                        lambda _:None,drives=(drive,),**opts)['clients']}
+            with patch('subprocess.run',side_effect=AssertionError('must not execute')):
+                rows=discover()
+                self.assertTrue(rows['deepseek-harness']['detected'])
+                self.assertTrue(rows['qoder']['detected'])
+                self.assertFalse(rows['qwen']['detected'])
+                self.assertFalse(rows['claude']['detected'])
+                manual=discover(folder=str(custom))
+                self.assertEqual(manual['qwen']['discovery_evidence'][0]['source'],'指定目录')
+                self.assertFalse(manual['qwen']['native_connected'])
+                self.assertEqual(manual['qwen']['configuration_scopes'],rows['qwen']['configuration_scopes'])
+                self.assertFalse(discover()['qwen']['detected'])
+            for bad in ('','relative',str(custom/'missing'),str(custom/'..'),str(custom/'node_modules/.bin/qwen.cmd')):
+                with self.assertRaises(ValueError):
+                    discover(folder=bad)
+
     def test_package_manager_aliases_and_version_directories_without_execution(self):
         with tempfile.TemporaryDirectory() as folder:
             home=Path(folder)
@@ -40,7 +67,10 @@ class DiscoveryCodexTests(unittest.TestCase):
             with patch('subprocess.run',side_effect=AssertionError('must not execute')),patch.object(Path,'read_text',side_effect=AssertionError('must not read configuration')):
                 report=scan(home,{},lambda command:str(home/(command+'.exe')) if command in commands else None)
             rows={row['id']:row for row in report['clients']}
-            for client in ('deepseek-harness','zcode','qcode'):
+            self.assertTrue(rows['deepseek-harness']['integration_available'])
+            self.assertTrue(rows['deepseek-harness']['detected'])
+            self.assertFalse(rows['deepseek-harness']['native_connected'])
+            for client in ('zcode','qcode'):
                 self.assertTrue(rows[client]['detected'])
                 self.assertFalse(rows[client]['integration_available'])
                 self.assertFalse(rows[client]['native_connected'])

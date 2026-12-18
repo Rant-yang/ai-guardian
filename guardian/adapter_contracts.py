@@ -19,6 +19,7 @@ class JsonHookProtocol:
 
 
 JSON_HOOK_PROTOCOLS = {
+    'qwen': JsonHookProtocol('PreToolUse', ('PostToolUse', 'PostToolUseFailure'), matcher='*', posix_command=False),
     'qoder': JsonHookProtocol('PreToolUse', ('PostToolUse', 'PostToolUseFailure'), explicit_shell=True),
     'claude': JsonHookProtocol('PreToolUse', ('PostToolUse', 'PostToolUseFailure')),
     'gemini': JsonHookProtocol('BeforeTool', matcher='.*', timeout=5000,
@@ -41,6 +42,8 @@ class Contract:
 
 
 CONTRACTS={
+    'dsh-plugin':Contract('deepseek-harness','deepseek-harness',True,True,True,approval='retry_required'),
+    'qwen-hook':Contract('qwen','qwen',True,True,True,approval='native_confirmation'),
     'pi-extension':Contract('pi','pi',True,True,True,approval='native_confirmation',navigation='terminal_window'),
     'qoder-hook':Contract('qoder','qoder',True,True,True,approval='native_confirmation'),
     'claude-hook':Contract('claude','claude',True,True,True,approval='native_confirmation',navigation='terminal_window'),

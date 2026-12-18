@@ -39,7 +39,7 @@ def digest(value):
 
 from .rules import assess, preview, coverage, VERSION, PRIORITY
 from .output_scan import validate_scan
-from .adapter_contracts import capabilities
+from .adapter_contracts import capabilities, CONTRACTS
 
 
 def detect(tool, args):
@@ -74,11 +74,11 @@ class Engine:
 
     @atomic_write
     def evaluate(self, payload, *, demo=False, mode='protect', adapter='claude-hook', phase='before_tool', semantic=None):
-        if adapter not in ('pi-extension', 'qoder-hook', 'claude-hook', 'opencode-plugin', 'gemini-hook', 'codex-mcp', 'codex-hook', 'ollama-local'):
+        if adapter not in CONTRACTS and adapter!='ollama-local':
             raise ValueError('unsupported adapter')
         if phase not in ('before_tool','model_input'):
             raise ValueError('unsupported phase')
-        if mode not in ('protect', 'observe'):
+        if mode not in ('protect', 'observe', 'critical') or (demo and mode=='critical'):
             raise ValueError('invalid mode')
         native_confirmation = capabilities(adapter)['approval'] == 'native_confirmation'
         if not isinstance(payload, dict) or not isinstance(payload.get('tool_input'), dict):
@@ -98,7 +98,7 @@ class Engine:
             row = self.db.execute('SELECT data FROM events WHERE key=?', (key,)).fetchone()
             if row:
                 event = json.loads(row[0])
-                if event['arguments_digest'] != args_hash or event['mode'] != mode or event.get('execution_context_digest')!=context_hash:
+                if event['arguments_digest'] != args_hash or event.get('policy_mode',event['mode']) != mode or event.get('execution_context_digest')!=context_hash:
                     raise ValueError('call identity reused with changed arguments')
                 return event
             matched = assess(tool,payload['tool_input'])
@@ -120,16 +120,22 @@ class Engine:
                     self.db.execute("UPDATE approvals SET state='consumed' WHERE event_id=?",(grant[0],))
                     self._persist_authorization_state(grant[0],'consumed')
             verdict = ('pass' if grant else proposed) if mode == 'protect' else ('warn' if findings else 'pass')
+            if mode=='critical':
+                # Preserve evidence for inspection without issuing approval
+                # requests or consuming grants. Only hard denials interrupt.
+                verdict='deny' if proposed=='deny' else 'pass'
             event = dict(event_id=str(uuid.uuid4()), session_id=digest(payload['session_id'])[:16],
                          occurred_at=datetime.now(timezone.utc).isoformat(), tool_name=tool,
                          arguments_digest=args_hash,execution_context_digest=context_hash,
                          working_directory_context='reported' if cwd is not None else 'unreported',
                          phase=phase, adapter_id='demo' if demo else adapter,
-                         source_adapter=adapter, is_demo=demo, mode=mode, verdict=verdict, proposed_verdict=proposed,
+                         source_adapter=adapter, is_demo=demo, mode='protect' if mode=='critical' else mode,
+                         verdict=verdict, proposed_verdict=proposed,
                          findings=findings, enforcement_status='decision_only', detector='rules/'+VERSION,
                          policy_version=VERSION, latency_ms=round((time.perf_counter()-start)*1000, 3),
                          latency_scope='engine_rules_before_persistence_not_http',
                          limitations=['heuristic_rules_only', 'semantic_model_unavailable', 'unmediated_tools_not_covered'])
+            if mode=='critical':event['policy_mode']='critical'
             if semantic:
                 event['semantic_check']={k:v for k,v in semantic.items() if k!='policy_key'}
                 if semantic['status']=='completed':
@@ -338,7 +344,7 @@ class Engine:
 
     def export_history(self):
         # Deliberately exclude arguments, stable session hashes, bindings and model names.
-        fields=('event_id','occurred_at','source_adapter','is_demo','mode','verdict',
+        fields=('event_id','occurred_at','source_adapter','is_demo','mode','policy_mode','verdict',
                 'proposed_verdict','findings','decision_state','execution_state','policy_version','receipt_at','user_feedback','output_scan','output_scan_at')
         with self.lock:
             self._require_storage()

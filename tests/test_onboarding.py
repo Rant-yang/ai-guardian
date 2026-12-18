@@ -25,6 +25,7 @@ class OnboardingTests(unittest.TestCase):
 
     def test_saved_mode_change_invalidates_the_batch_even_with_ack(self):
         for client,adapter in [('pi','pi-extension'),('opencode','opencode-plugin'),('gemini','gemini-hook'),
+                               ('deepseek-harness','dsh-plugin'),('qwen','qwen-hook'),
                                ('claude','claude-hook'),('qoder','qoder-hook'),('codex','codex-hook')]:
             with self.subTest(client=client):
                 plan=self.flow.preview([client])
@@ -110,7 +111,7 @@ class OnboardingTests(unittest.TestCase):
         with patch.dict('os.environ',{'XDG_CONFIG_HOME':str(self.home/'.config')}):
             clients=list(supported())
             plan=self.flow.preview(clients)
-            self.assertEqual({row['adapter'] for row in plan['clients']},{'json-hooks','codex-hooks','opencode-plugin','pi-extension'})
+            self.assertEqual({row['adapter'] for row in plan['clients']},{'json-hooks','codex-hooks','opencode-plugin','pi-extension','dsh-plugin'})
             self.assertEqual(list(self.home.iterdir()),[])
             result=self.flow.apply(plan['plan_id'],True)
             self.assertTrue(all(row['state']=='configured' for row in result['results']))

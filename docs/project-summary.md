@@ -1,7 +1,7 @@
 # Agent 安全卫士 —— 项目总结
 
 生成日期：2026-10-30
-读取范围：`D:\defence_agent` 全目录（含 `docs/`、`design/`、`guardian/`、`web/`、`integrations/`、`scripts/`、`tests/`、`demos/`、`artifacts/`、`.local/` 的文件清单）
+读取范围：项目根目录 全目录（含 `docs/`、`design/`、`guardian/`、`web/`、`integrations/`、`scripts/`、`tests/`、`demos/`、`artifacts/`、`.local/` 的文件清单）
 读取方式：递归列举目录并逐个读取源码与文档；`demos/**/node_modules/`、`artifacts/upstream/` 内的第三方文件只做结构与体量统计，未逐行阅读；`.local/access-token` 的实际令牌值未读取、未记录。
 
 ---

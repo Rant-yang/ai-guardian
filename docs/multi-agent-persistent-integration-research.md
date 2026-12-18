@@ -18,7 +18,7 @@
 
 ## 深读证据
 
-1. [Orca endpoint 文件解析](https://github.com/stablyai/orca/blob/main/src/shared/agent-hook-endpoint-file.ts)：解析 endpoint.env/endpoint.cmd，取得端口、token 和版本等字段。本机 1.4.224 的 `C:\Users\lenovo\.config\opencode\plugins\orca-opencode-status.js` 还显示文件优先于启动时环境变量，并缓存 mtime、size、inode；用于避免 Orca 重启后旧进程沿用过期端点。这里只读插件代码，没有读取端点凭据。
+1. [Orca endpoint 文件解析](https://github.com/stablyai/orca/blob/main/src/shared/agent-hook-endpoint-file.ts)：解析 endpoint.env/endpoint.cmd，取得端口、token 和版本等字段。本机 1.4.224 的 `%USERPROFILE%\.config\opencode\plugins\orca-opencode-status.js` 还显示文件优先于启动时环境变量，并缓存 mtime、size、inode；用于避免 Orca 重启后旧进程沿用过期端点。这里只读插件代码，没有读取端点凭据。
 2. [CC Switch MCP 同步服务](https://github.com/farion1231/cc-switch/blob/main/src-tauri/src/services/mcp.rs)：按客户端分派同步，开关变更和重新同步共享锁，防止并发写入覆盖配置；结果按应用报告。
 3. [Agent Deck hook 安装](https://github.com/xuan-team/agent-deck-companion/blob/main/src-tauri/src/hook_integration.rs)：JSON 备份、临时文件写入再 rename、按自身 handler 身份卸载；桥接器使用回环地址与本地 token。它的桥接器属于观测路径，不能直接复用为故障时必须阻断的保护路径。
 4. [agentglass 全局安装器](https://github.com/SirAllap/agentglass/blob/main/hooks/install_hooks.py)：默认用户级 Claude settings，可选择项目级；幂等合并、备份、保留其他 hooks，观测与 gate 是两个开关，要求新会话生效。

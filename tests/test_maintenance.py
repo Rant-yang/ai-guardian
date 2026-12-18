@@ -37,9 +37,10 @@ class MaintenanceTests(unittest.TestCase):
         self.flow=Onboarding(self.home)
 
     def test_inspection_and_preview_do_not_create_configuration(self):
-        self.assertEqual(len(inspect(self.home)),6)
+        expected=set(adapter_registry.supported())
+        self.assertEqual({row['id'] for row in inspect(self.home)},expected)
         plans,blocked=prepare_disconnect(self.flow)
-        self.assertEqual(len(plans),6);self.assertFalse(blocked)
+        self.assertEqual({plan['clients'][0]['id'] for plan in plans},expected);self.assertFalse(blocked)
         self.assertEqual(list(self.home.iterdir()),[])
 
     def test_disconnect_all_adapters_preserves_foreign_hooks_and_settings(self):

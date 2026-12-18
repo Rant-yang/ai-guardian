@@ -25,9 +25,10 @@ class LauncherTests(unittest.TestCase):
         with socket.socket() as sock:
             sock.bind(('127.0.0.1',0));self.port=sock.getsockname()[1]
         self.pid=self.root/'.local'/f'server-{self.port}.pid'
-    def call(self,name='start-background.ps1'):
+    def call(self,name='start-background.ps1',*,automatic=False):
         with tempfile.TemporaryFile() as out,tempfile.TemporaryFile() as err:
-            result=subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(self.root/'scripts'/name),'-Port',str(self.port)],stdout=out,stderr=err,timeout=35)
+            args=[] if automatic else ['-Port',str(self.port)]
+            result=subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(self.root/'scripts'/name),*args],stdout=out,stderr=err,timeout=35)
             out.seek(0);err.seek(0);result.stdout=out.read();result.stderr=err.read()
             return result
     def tearDown(self):
@@ -88,6 +89,37 @@ class LauncherTests(unittest.TestCase):
             self.assertIn(b'occupied',result.stderr)
             self.assertEqual(self.pid.read_text(),'unrelated-pid-marker')
             self.assertFalse((self.root/'.local/admin-token').exists())
+    def test_default_launch_avoids_foreign_listener_and_reuses_new_port(self):
+        data=self.root/'.local'
+        data.mkdir()
+        marker=self.pid
+        marker.write_text('unrelated-pid-marker')
+        (data/'access-token').write_text('test-fixture')
+        endpoint=data/'service-endpoint.json'
+        endpoint.write_text(json.dumps(dict(version=1,host='127.0.0.1',port=self.port)))
+        with socket.socket() as other:
+            other.bind(('127.0.0.1',self.port));other.listen()
+            started=self.call(automatic=True)
+            self.assertEqual(started.returncode,0,started.stderr)
+            port=json.loads(endpoint.read_text())['port']
+            self.assertNotEqual(port,self.port)
+            self.port=port
+            self.pid=data/f'server-{port}.pid'
+            first=self.pid.read_bytes()
+            again=self.call(automatic=True)
+            self.assertEqual(again.returncode,0,again.stderr)
+            self.assertEqual(self.pid.read_bytes(),first)
+            self.assertEqual(json.loads(endpoint.read_text())['port'],port)
+            stopped=self.call('stop-background.ps1',automatic=True)
+            self.assertEqual(stopped.returncode,0,stopped.stderr)
+            self.assertIn(b'Guardian stopped',stopped.stdout)
+            self.assertEqual(marker.read_text(),'unrelated-pid-marker')
+            other.settimeout(.1)
+            with self.assertRaises(socket.timeout):other.accept()
+        with socket.socket() as probe:
+            probe.settimeout(2)
+            self.assertNotEqual(probe.connect_ex(('127.0.0.1',port)),0)
+
     def test_failed_child_does_not_replace_pid(self):
         self.pid.parent.mkdir();self.pid.write_text('previous-pid-marker')
         (self.root/'guardian/server.py').write_text('raise RuntimeError("fixture startup failure")')

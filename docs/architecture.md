@@ -48,4 +48,4 @@
 4. HTTP 已有连接上限、503 背压、空闲超时、绝对输入时限和正常排空关闭；仍需补全处理阶段时间预算、长任务停止体验及长期高负载验证。基础仍为 ThreadingHTTPServer，未替换成外部 Web 服务框架。
 5. 规则和语义检测独立评估、误报漏报反馈，以及云端复核的数据范围和显式配置。
 
-正式发布前按 [发布准备](release-readiness.md) 与 [用户验收](user-acceptance.md) 逐项取得证据，暂不上传 GitHub。此前以 Claude 单钩子描述的原型结构已由上述多客户端分层替代。
+正式发布前按 [发布准备](release-readiness.md) 与 [用户验收](user-acceptance.md) 逐项取得证据。此前以 Claude 单钩子描述的原型结构已由上述多客户端分层替代。

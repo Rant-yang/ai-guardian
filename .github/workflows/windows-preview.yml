@@ -26,6 +26,8 @@ jobs:
         run: |
           python -m unittest discover -s tests -p test_package_preview.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m unittest discover -s tests -p test_trial_practice.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python scripts/package_preview.py --output dist/AI-Guardian-Windows.zip
       - name: Provide WebView2 on the disposable runner if missing
         run: |

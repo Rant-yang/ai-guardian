@@ -193,3 +193,17 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(Policy(path).resolve('opencode-plugin','observe'),'protect')
             with self.assertRaises(ValueError):policy.set('codex','protect')
             with self.assertRaises(ValueError):policy.set('claude-hook','invalid')
+
+    def test_critical_mode_roundtrip_preserves_strict_and_offline_compatibility(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/'runtime-modes.json'
+            policy=Policy(path)
+            policy.set('claude-hook','protect')
+            policy.set('codex-hook','critical')
+            self.assertEqual(json.loads(path.read_text())['codex-hook'],'observe')
+            loaded=Policy(path)
+            self.assertEqual(loaded.resolve('codex-hook','observe'),'critical')
+            self.assertEqual(loaded.resolve('claude-hook','observe'),'protect')
+            loaded.set('codex-hook','observe')
+            self.assertNotIn('_critical',json.loads(path.read_text()))
+            self.assertEqual(Policy(path).resolve('codex-hook','observe'),'observe')

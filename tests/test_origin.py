@@ -9,7 +9,7 @@ SESSION='12345678-1234-4234-8234-123456789abc'
 
 class OriginTests(unittest.TestCase):
     def test_unsupported_navigation_is_distinct_from_missing_event_locator(self):
-        for adapter in ('qoder-hook','gemini-hook','unknown'):
+        for adapter in ('dsh-plugin','qwen-hook','gemini-hook','qoder-hook','unknown'):
             with patch('guardian.origin.os.startfile',create=True) as launch:
                 result=self.origins.open({'event_id':'unsupported','source_adapter':adapter,'is_demo':False})
             launch.assert_not_called()

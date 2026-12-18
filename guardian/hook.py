@@ -56,13 +56,19 @@ def main():
             payload['tool_use_id'] = str(uuid.uuid4())
         with open(options.token_file, encoding='utf-8') as stream:
             token = stream.read().strip()
-        body = json.dumps({'payload': payload, 'mode': options.mode, **({'source_pid':os.getpid()} if options.client=='claude' else {})}).encode()
-        endpoint = '/api/check' if options.client=='claude' else '/api/'+options.client+'/check'
         if post:
             endpoint='/api/receipt'
             body=json.dumps({'adapter':options.client+'-hook','session_id':payload['session_id'],'call_id':payload['tool_use_id'],
                              'status':'succeeded' if payload['hook_event_name']=='PostToolUse' else 'failed',
                              'output_scan':scan_output(payload.get('tool_response'))}).encode()
+        else:
+            # Do not forward transcript locations, prompts or other client metadata.
+            fields=('hook_event_name','session_id','tool_use_id','tool_name','tool_input','cwd','turn_id','prompt_id')
+            action={key:payload[key] for key in fields if key in payload}
+            request_data={'payload':action,'mode':options.mode}
+            if options.client=='claude':request_data['source_pid']=os.getpid()
+            body=json.dumps(request_data).encode()
+            endpoint='/api/check' if options.client=='claude' else '/api/'+options.client+'/check'
         port=resolve_port(options.token_file,options.port)
         request = urllib.request.Request(f'http://127.0.0.1:{port}{endpoint}', body,
                     {'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'})
