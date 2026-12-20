@@ -1,4 +1,4 @@
-param([ValidateRange(1,65535)][int]$Port = 8765,[switch]$Force)
+param([ValidateRange(1,65535)][int]$Port = 8765,[switch]$Force,[switch]$ForUpdate)
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path $PSScriptRoot -Parent
 if(-not $PSBoundParameters.ContainsKey('Port')) {
@@ -30,7 +30,7 @@ try {
         $headers=@{Authorization="Bearer $adminToken"}
         $health=Invoke-RestMethod "http://127.0.0.1:$Port/api/health" -Headers $headers -TimeoutSec 3
         if($health.process_id -ne $guardianPid -or $health.graceful_shutdown -ne $true) { throw 'Running service cannot confirm graceful shutdown identity. No process stopped; use -Force only after checking active work.' }
-        $body=@{confirmed=$true;expected_pid=$guardianPid} | ConvertTo-Json -Compress
+        $body=@{confirmed=$true;expected_pid=$guardianPid;for_update=[bool]$ForUpdate} | ConvertTo-Json -Compress
         $result=Invoke-RestMethod "http://127.0.0.1:$Port/api/service/shutdown" -Method Post -Headers $headers -ContentType 'application/json' -Body $body -TimeoutSec 3
         if($result.stopping -ne $true -or $result.process_id -ne $guardianPid) { throw 'Shutdown was not acknowledged; no forced stop attempted.' }
         if(-not $owned.WaitForExit(20000)) { throw 'Guardian is still draining accepted work. No forced stop attempted; wait and inspect active work before using -Force.' }

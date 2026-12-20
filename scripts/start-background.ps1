@@ -106,6 +106,7 @@ try {
         $serviceRecord=Get-GuardianListener
         if(-not $serviceRecord -or ($serviceRecord.ProcessId -ne $process.Id -and $serviceRecord.ParentProcessId -ne $process.Id)) { break }
         if (Test-Guardian) {
+            if ($script:guardianHealth.status -ne 'ready') { break }
             $serviceProcess=$null
             try {
                 # Windows venv python.exe may be a launcher whose child owns HTTP.

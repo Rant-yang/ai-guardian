@@ -9,6 +9,7 @@ from importlib.metadata import version, PackageNotFoundError
 from pathlib import Path
 from . import adapter_registry
 from .onboarding import Onboarding
+from .login_start import LoginStart
 
 
 def support_report(home=None):
@@ -94,6 +95,9 @@ def main():
         print('桌面无法启动：重新运行 Install.cmd；详细启动错误在 .local/launcher-error.log，请勿直接公开整个 .local。')
         return
     print('请先保存任务并退出已接入的 Agent。此操作撤销本目录拥有的接入，不删除模型、API、聊天记录或项目数据。')
+    login=LoginStart(Path(__file__).resolve().parents[1])
+    remove_start=login.state()=='on'
+    if remove_start:print('还将关闭本目录的 Windows 登录自启动。')
     flow=Onboarding(Path.home());plans,blocked=prepare_disconnect(flow)
     for plan in plans:
         row=plan['clients'][0]
@@ -107,6 +111,9 @@ def main():
     incomplete=blocked+[r['id'] for r in results if r['state'] in ('failed','uncertain')]
     if incomplete:
         print('撤销未全部完成，请保留本项目目录，处理以上冲突后重试。')
+        raise SystemExit(1)
+    if remove_start and login.state(False)!='off':
+        print('接入已撤销，但登录自启动未确认关闭。请保留目录并核对 Windows 启动应用。')
         raise SystemExit(1)
     print('当前检查范围内的接入已撤销。重新启动 Agent 后验证普通读写。')
     print('请关闭 Guardian 窗口，再双击 Stop.cmd，确认后正常停止后台。')

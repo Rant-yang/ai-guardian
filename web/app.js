@@ -416,11 +416,125 @@ function render() {
     else {$('approval-jump').hidden=true;selected=null;investigationSnapshot=null;investigationRequest++;$('investigation-controls').replaceChildren();$('feedback-controls').replaceChildren();$('approval-controls').replaceChildren();$('review-controls').replaceChildren();$('source-controls').replaceChildren();$('verdict').className='verdict neutral';$('detail-time').textContent='—';$('detail-title').textContent='等待匹配事件';$('detail-summary').textContent='当前筛选没有事件。';for(const id of ['action-explanation','facts','evidence','source-controls','approval-controls','feedback-controls','review-controls','investigation-controls'])$(id).replaceChildren();$('raw').textContent='尚未选择事件';}
   }
 }
+let releaseInfo=null,releaseSaving=false,releaseTarget=null,releaseRefresh=0,initialVersion=null;
+function showRelease(info){
+  if(!info?.current)return;
+  releaseInfo=info;
+  const {state,current,latest,notify,installable,auto}=info;
+  if(!initialVersion)initialVersion=current;
+  const changed=current!==initialVersion;
+  const active=!privacyMode&&!replay;
+  if(desktopMode){
+    $('overlay-console').classList.toggle('has-release',!!notify&&active);
+    $('overlay-console').title=notify&&active?'新版 v'+latest+' 可用，打开控制台':'打开控制台';
+  }
+  if(compactMode)return;
+  const panel=$('release-panel');
+  panel.hidden=!active;
+  const locked=releaseSaving||!connected||!active||state==='installing'||state==='checking';
+  const available=state==='available'&&latest&&!changed;
+  panel.classList.toggle('has-release',!!notify||changed||['failed','recovery','restored'].includes(state));
+  $('release-version').textContent=notify&&!changed?'新版 v'+latest:'v'+current;
+  const messages={
+    idle:'当前版本 v'+current+(installable?'':' · 源码目录使用 Git 更新。'),
+    checking:'正在向 GitHub 查询正式版本…',cached:'新版 v'+latest+' 可用。检查更新后即可核对。',
+    no_release:'暂未找到公开正式版，请稍后再试。',offline:'暂时连不上 GitHub，稍后重试即可。监督继续运行。',
+    invalid:'发布包信息不完整，未下载。请稍后重新检查。',
+    current:'当前已是最新版本。',available:'发现 v'+latest+(installable?'，可原地更新，保留接入、模式和记录。':'。这是源码目录，请用 Git 更新，避免覆盖本地修改。'),
+    installing:'正在校验并更新。后台会短暂断开，请等待自动重连。',
+    busy:'请先完成审批和正在进行的任务，再检查更新。',modified:'安装目录或文件已变动，未覆盖。请核对原目录。',
+    dependencies:'桌面依赖已变化，请按维护说明手动升级。',failed:'更新未完成，请核对网络与发布包后重试。',
+    restored:'更新未完成，已恢复旧版。',recovery:'未确认恢复，请保留原目录和 .local/updates 备份。',
+    updated:'已成功更新至 v'+current+'。'
+  };
+  $('release-note').textContent=changed?'已更新至 v'+current+'，正在重新连接…':messages[state]||messages.idle;
+  if(!releaseSaving)$('release-auto').checked=!!auto;
+  $('release-auto').disabled=locked;
+  $('release-check').hidden=!!releaseTarget;
+  $('release-check').disabled=locked;
+  $('release-check').textContent=state==='checking'?'检查中…':'检查更新';
+  if(!available||releaseTarget!==latest||!active)releaseTarget=null;
+  $('release-install').hidden=!available||!installable||!!releaseTarget;
+  $('release-install').disabled=locked;
+  $('release-confirm').hidden=!releaseTarget;
+  $('release-yes').disabled=locked;
+  $('release-later').hidden=!notify||!!releaseTarget;
+  $('release-later').disabled=locked;
+  if(changed&&active&&!releaseSaving)void reloadRelease();
+}
+let releaseReloading=false;
+async function reloadRelease(){
+  if(releaseReloading)return;
+  releaseReloading=true;
+  try{
+    const {ticket}=await api('/api/launch-ticket',{});
+    if(!ticket)throw Error('missing ticket');
+    history.replaceState(null,'',location.pathname+'#connect='+encodeURIComponent(ticket));
+    location.reload();
+  }catch{releaseReloading=false;}
+}
+async function releaseAction(data){
+  if(releaseSaving||!connected||privacyMode||compactMode||replay||!releaseInfo)return;
+  releaseSaving=true;releaseRefresh++;showRelease(releaseInfo);
+  let failed=false;
+  try{releaseInfo=await api('/api/updates',data);}
+  catch{failed=true;}
+  finally{releaseSaving=false;releaseRefresh++;showRelease(releaseInfo);}
+  if(failed)$('release-note').textContent='未确认操作结果，请稍后再试。';
+}
+$('release-auto').onchange=()=>releaseAction({auto:$('release-auto').checked});
+$('release-check').onclick=()=>releaseAction({action:'check'});
+$('release-later').onclick=async()=>{await releaseAction({action:'later'});$('release-panel').open=false;};
+$('release-install').onclick=()=>{
+  if(!releaseInfo?.installable||releaseInfo.state!=='available')return;
+  releaseTarget=releaseInfo.latest;
+  $('release-question').textContent='升级至 v'+releaseTarget+'？请先完成任务和审批。重启期间监督短暂停止，严格保护可能阻止操作。';
+  showRelease(releaseInfo);
+};
+$('release-no').onclick=()=>{releaseTarget=null;showRelease(releaseInfo);};
+$('release-yes').onclick=()=>releaseTarget&&releaseAction({action:'install',confirmed:true,version:releaseTarget});
+
+let loginStartState='unknown',loginStartSaving=false,loginStartVersion=0;
+function renderLoginStart(){
+  if(compactMode)return;
+  const box=$('login-start');
+  const messages={
+    on:'已设置。下次登录 Windows 时启动后台和球，不打开网页。',
+    off:'下次登录需手动启动。接入配置会保留，双击 Guardian-Overlay.vbs 即可。',
+    conflict:'已有其他目录或程序使用同名启动项。请先从原目录关闭，未改动该项。',
+    unavailable:'无法设置。请检查安装路径、启动文件及 Windows 权限。',
+    unsupported:'仅支持 Windows 登录启动。',
+    unknown:'启动设置暂不可用。更新后请确认后台已重启。'
+  };
+  if(!loginStartSaving)box.checked=loginStartState==='on';
+  box.disabled=loginStartSaving||!connected||privacyMode||!!replay||!['on','off'].includes(loginStartState);
+  const note=!connected?'后台未连接，暂时无法确认设置。':loginStartSaving?'正在保存…':messages[loginStartState]||messages.unknown;
+  if($('login-start-help').textContent!==note)$('login-start-help').textContent=note;
+}
+$('login-start').onchange=async()=>{
+  const box=$('login-start'),enabled=box.checked;
+  if(box.disabled||!connected||loginStartSaving||privacyMode||replay||compactMode){renderLoginStart();return;}
+  loginStartSaving=true;loginStartVersion++;renderLoginStart();
+  try{
+    const result=await api('/api/desktop/login-start',{enabled});
+    loginStartState=result.login_start;
+  }catch{
+    loginStartState='unknown';
+  }finally{
+    loginStartSaving=false;loginStartVersion++;renderLoginStart();
+    if(loginStartState==='unknown')$('login-start-help').textContent='未确认保存。请核对 Windows 启动应用设置，稍后重试。';
+  }
+};
 async function refresh() {
   if(!token||pending)return;pending=true;
+  const startVersion=loginStartVersion,releaseAtStart=releaseRefresh;
   try{const overview=await api(compactMode?'/api/overview/compact':'/api/overview');const next=overview.events;applyAdapterCatalog(overview.adapter_catalog);applyPrivacy(privacyLocalLock||overview.presentation?.privacy_mode===true);failureCount=0;nextRefreshAt=0;connected=true;document.body.classList.remove('overlay-offline');$('login').hidden=true;$('status').classList.remove('offline');$('connection').textContent='本地在线 · 规则版';$('demo').disabled=busy||!!replay;$('ollama-demo').disabled=busy||!!replay;$('sync').textContent='最近同步 '+new Date().toLocaleTimeString();$('monitor-status').textContent='监控已连接 · 约每 1.5 秒同步 · 仅覆盖已接入工具';
     for(const e of next){if(!seen.has(noticeKey(e))){seen.add(noticeKey(e));if(!replay&&e.is_demo===(view==='demo')&&flowMatches(e)&&Date.now()-Date.parse(noticeTime(e))<10000)window.guardianVizPush?.(visualEvent(e));}}
     collectDesktopRisks(next);
+    if(!releaseSaving&&releaseAtStart===releaseRefresh)showRelease(overview.updates);
+    if(!compactMode&&!loginStartSaving&&startVersion===loginStartVersion){
+      loginStartState=overview.login_start||'unknown';renderLoginStart();
+    }
     if(!compactMode)renderModes(overview.modes,overview.events,overview.supported_modes);
     if(overview.rulebook)$('rule-version').textContent=' · '+overview.rulebook.version+' / '+overview.rulebook.rules.length+' 条规则';
     renderConnections(overview.diagnostics.some(r=>r.adapter==='opencode-plugin'&&currentClient(r))?overview.connections:[],overview.modes?.['opencode-plugin']);
@@ -435,6 +549,17 @@ async function refresh() {
     const value=JSON.stringify(next);if(value!==snapshot){snapshot=value;events=next;render();const active=events.find(e=>e.event_id===selected);if(active&&!replay)details(active);}if(replay)replayStatus();
     if(requestedEvent&&!ticketConnecting&&!replay&&events.some(e=>e.event_id===requestedEvent))focusRequestedEvent();
   }catch(error){
+    if(releaseInfo?.state==='installing'){
+      connected=false;
+      $('connection').textContent='更新中 · 暂停监督';
+      $('status').classList.add('offline');
+      $('overlay-health').textContent='更新中';
+      $('monitor-status').textContent='正在更新，监督暂时中断。';
+      document.body.classList.add('overlay-offline');
+      $('demo').disabled=true;$('ollama-demo').disabled=true;
+      $('release-note').textContent='正在重启后台，监督暂时中断。恢复后自动连接。';
+      if(++failureCount<45)return;
+    }
     if(connected&&!compactMode&&!onboardingApplying){
       discoveryGeneration++;
       $('scan-folder').disabled=false;
@@ -442,7 +567,7 @@ async function refresh() {
       $('scan-agents').disabled=false;
     }
     delete $('client-overview').dataset.signature;$('client-overview').replaceChildren(node('p','note','后台连接中断，当前客户端状态未确认。'));modeSnapshot='';for(const el of $('mode-controls').querySelectorAll('button,select'))el.disabled=true;integrationSnapshot='';for(const el of $('integration-controls').querySelectorAll('button'))el.disabled=true;for(const client of [...Object.keys(clientAdapters),'codex']){const label=$('diagnostic-'+client);if(label)label.textContent='服务离线 · 状态待刷新';}failureCount++;nextRefreshAt=Date.now()+Math.min(1500*2**Math.min(failureCount,5),30000);connected=false;document.body.classList.add('overlay-offline');$('overlay-health').textContent='服务断开';$('overlay-health').title='当前监控未确认，正在重连';if(!replay)window.guardianVizClear?.();clearCoverage();$('status').classList.add('offline');$('connection').textContent='连接中断';$('monitor-status').textContent='连接中断 · 以下为历史记录，当前动作未确认';$('sync').textContent='数据已停止更新';$('demo').disabled=true;$('ollama-demo').disabled=true;$('result').textContent=error.message+'。正在自动重连；也可双击桌面 Guardian。';$('login').hidden=false;if(error.storageStatus)renderStorage({status:error.storageStatus});}
-  finally{pending=false;if(!connected&&latestOverview)renderConnectionChecks(latestOverview);if(replay)replayStatus();}
+  finally{pending=false;if(!connected)renderLoginStart();if(!connected&&latestOverview)renderConnectionChecks(latestOverview);if(replay)replayStatus();}
 }
 $('login').onsubmit=async event=>{event.preventDefault();token=$('token').value.trim();await refresh();if(connected){$('token').value='';$('login').hidden=true;}};
 function setView(next){
@@ -1409,6 +1534,7 @@ function renderFeedback(event){
 }
 
 function replayStatus(){
+  renderLoginStart();
   $('replay-controls').hidden=!replay;$('replay-start').hidden=!!replay;
   for(const id of ['filter','source-filter','session-filter','demo-view','live-view'])$(id).disabled=!!replay;
   $('demo').disabled=busy||!!replay||!connected;$('ollama-demo').disabled=busy||!!replay||!connected;
@@ -1497,6 +1623,7 @@ $('review-scope').onchange=()=>{const event=events.find(e=>e.event_id===selected
 function applyPrivacy(enabled){
   if(enabled)clearReviewTask();
   const changed=privacyMode!==enabled;privacyMode=enabled;
+  if(changed)renderLoginStart();
   document.body.classList.remove('privacy-pending');document.body.classList.toggle('privacy-mode',enabled);
   $('privacy-toggle').textContent=enabled?'退出录屏隐私 · 恢复两侧面板':'录屏隐私';
   $('overlay-privacy').title=enabled?'录屏隐私已开启，点击退出':'开启录屏隐私';

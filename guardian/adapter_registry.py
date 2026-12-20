@@ -33,7 +33,12 @@ def _dsh_plugin(spec, home, target, action):
     return manage(target,action)
 
 
-HANDLERS={'dsh-plugin':_dsh_plugin,'pi-extension':_pi_extension,'json-hooks':_json_hooks,'codex-hooks':_codex_hooks,'opencode-plugin':_opencode_plugin}
+def _antigravity_hooks(spec, home, target, action):
+    from .antigravity_install import manage
+    return manage(target, action)
+
+
+HANDLERS={'antigravity-hooks':_antigravity_hooks,'dsh-plugin':_dsh_plugin,'pi-extension':_pi_extension,'json-hooks':_json_hooks,'codex-hooks':_codex_hooks,'opencode-plugin':_opencode_plugin}
 SPECS={spec.id:spec for spec in CLIENTS}
 
 
@@ -75,6 +80,8 @@ def preflight(client, state):
     caps=capabilities(native_adapter(client))
     plugin=spec.adapter in ('pi-extension','opencode-plugin','dsh-plugin')
     warnings=list(state.get('warnings',[]))
+    if spec.id=='antigravity':
+        warnings.append('App、IDE 和 CLI 共用此配置。请分别验证常用端。Google 用户级钩子超时或未加载时不会拦截。')
     if plugin:
         warnings.append('仅检查 Guardian 扩展文件；其他插件及其加载顺序尚未验证，配置完成后需验证真实动作。')
     if not caps['receipt']:
@@ -86,6 +93,6 @@ def preflight(client, state):
     if spec.requires_trust:reload_hint+=' 如客户端请求信任 Hook，请在客户端审阅并确认。'
     return dict(scope='configuration_only',execution_verified=False,
                 configuration='attention' if state.get('conflict') or state.get('outdated') or state.get('partial') else 'configured' if state.get('installed') else 'not_configured',
-                third_party_check='not_checked' if plugin else 'shell_hints_only',
+                third_party_check='not_checked' if plugin or spec.id=='antigravity' else 'shell_hints_only',
                 warnings=list(dict.fromkeys(warnings)),reload_hint=reload_hint,
                 verification_hint='请让该客户端读取一个普通项目文件，再检查是否收到这次真实动作。'+('同时核对执行回执。' if caps['receipt'] else '此客户端暂不提供执行回执。'))

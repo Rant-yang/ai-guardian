@@ -51,7 +51,9 @@ class PreviewPackageTests(unittest.TestCase):
         with zipfile.ZipFile(io.BytesIO(content)) as archive:
             for name in ('setup.ps1','guardian/server.py','guardian/semantic_gate.py','guardian/rules.json',
                          'Check.cmd','Disconnect.cmd','Stop.cmd','Feedback.cmd','TRIAL.md',
-                         'guardian/maintenance.py','scripts/maintenance.ps1','docs/maintenance.md',
+                         'Update.cmd','scripts/update.ps1','guardian/VERSION.txt','guardian/update_install.py','guardian/updates.py',
+                         'guardian/antigravity_hook.py','guardian/antigravity_install.py',
+                         'guardian/login_start.py','Guardian-Overlay.vbs','guardian/maintenance.py','scripts/maintenance.ps1','docs/maintenance.md',
                          'scripts/runtime.ps1','scripts/install_codex_hooks.py','integrations/opencode/guardian.mjs',
                          'docs/quick-start.md','docs/preview-packaging.md','docs/opencode-patch-verification.json',
                          'scripts/verify_opencode_patch.py','scripts/verify_claude_local.py','scripts/verify_codex_patch.py',

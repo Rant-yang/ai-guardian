@@ -4,11 +4,11 @@
 
 **几个 Agent 同时工作，在桌面上看见它们的行动。**
 
-[![Claude Code、Codex 和 DeepSeek Harness 汇入三条轨道，围绕 Guardian 核心运行](docs/guardian-preview.webp)](https://github.com/Rant-yang/ai-guardian/raw/refs/heads/main/docs/ai-guardian-34s.mp4)
+[![Claude Code、Codex、Gemini CLI 和 DeepSeek Harness 汇入光轨，围绕 Guardian 核心运行](docs/guardian-preview.webp)](https://github.com/Rant-yang/ai-guardian/raw/refs/heads/main/docs/ai-guardian-34s.mp4)
 
-[观看 34 秒宣传片 · 英语旁白](https://github.com/Rant-yang/ai-guardian/raw/refs/heads/main/docs/ai-guardian-34s.mp4) · [下载 Windows 源码包](https://github.com/Rant-yang/ai-guardian/archive/refs/heads/main.zip) · [图文安装教程](docs/quick-start.md)
+[观看 34 秒宣传片 · 英语旁白](https://github.com/Rant-yang/ai-guardian/raw/refs/heads/main/docs/ai-guardian-34s.mp4) · [Windows 安装包与预览下载](#1-下载并安装) · [图文安装教程](docs/quick-start.md)
 
-**Windows 内测版 · 本地规则 · 默认只观察 · 支持 8 款客户端接入**
+**Windows 内测版 · 本地规则 · 默认只观察 · 支持 9 款客户端接入（含实验适配）**
 
 </div>
 
@@ -18,7 +18,7 @@
 
 [快速开始](#快速开始) · [支持的客户端](#支持哪些-agent) · [模式选择](#观察与保护由你选择) · [问题反馈](#遇到问题) · [撤销接入](docs/maintenance.md)
 
-宣传片用三颗小球示意多端汇聚。日常轨道动画会持续运行，实际收到了哪些动作请看「接入能力与诊断」。普通 ChatGPT 网页对话不在 Codex 接入范围内。
+宣传片中，每颗小球代表一个 Agent。日常轨道动画会持续运行，实际收到了哪些动作请看「接入能力与诊断」。普通 ChatGPT 网页对话不在 Codex 接入范围内。
 
 <details>
 <summary>查看控制台和风险详情示例</summary>
@@ -50,7 +50,7 @@ AI Guardian 将**已接入客户端的工具动作汇聚到一个本地界面**�
 
 ### 1. 下载并安装
 
-[下载 main 分支 ZIP](https://github.com/Rant-yang/ai-guardian/archive/refs/heads/main.zip)，完整解压到准备保留的目录，双击 **Install.cmd**。安装器检查环境、创建独立的 Python 环境、安装依赖并打开控制台。若提示缺少 Python 或 WebView2，请补装后再双击。日常启动用 **Guardian.vbs**，无需粘贴令牌。
+优先从 [GitHub Releases](https://github.com/Rant-yang/ai-guardian/releases) 下载 **AI-Guardian-Windows.zip**，完整解压到准备保留的目录，双击 **Install.cmd**。如暂未发布，可使用下方 Windows 预览构建里的同名安装包。安装器检查环境、创建独立的 Python 环境、安装依赖并打开控制台。若提示缺少 Python 或 WebView2，请补装后再双击。日常启动用 **Guardian.vbs**，无需粘贴令牌。
 
 <details>
 <summary>使用 Git 或核对内测包来源</summary>
@@ -83,9 +83,19 @@ cd ai-guardian
 
 从控制台打开桌面悬浮球，或双击 **`Guardian-Overlay.vbs`**。以后使用 **`Guardian.vbs`** 打开控制台，启动器会复用健康的后台服务。
 
+关闭网页后，后台继续监督。关闭球只会停止桌面提醒。重启电脑后接入配置保留，默认需重新启动 Guardian。想让球随登录出现，可在左侧「接入与覆盖」开启 **登录后自动启动悬浮球**，只启动后台与球。换目录前请先关闭此开关。
+
+## 以后如何升级
+
+- **日常使用**　在「接入与覆盖 → 版本更新」点击「检查更新」，或开启「每天自动检查新版」。有新版时控制台显示版本号，桌面球悬停工具栏显示蓝点。确认后才下载和重启。也可双击原目录的 **Update.cmd**。
+- **从 Preview 06 / 07 升级**　完整解压新包到临时目录，不要先安装。在新包双击 **Update.cmd**，选择原来使用的 Guardian 目录并确认。更新完成后继续使用原目录。已指向其他安装的 Agent 不会自动迁移。
+- **源码用户**　Git 工作区只提示版本，使用 Git 更新。GitHub 自动生成的 Source code 压缩包不带安装清单，不支持原地升级。
+
+更新前请完成任务和审批。重启期间监督短暂停止，严格保护可能影响工具调用。详见[升级和恢复](docs/maintenance.md#更新与移动目录)。
+
 ## 支持哪些 Agent
 
-扫描会检查已知客户端的安装与配置线索。下表八款已有接入实现。Kimi Code CLI、腾讯 CodeBuddy Code、TRAE 目前只识别安装线索。发现程序后，还要用一次真实工具调用验证接入。
+扫描会检查已知客户端的安装与配置线索。下表九款已有接入实现。Kimi Code CLI、腾讯 CodeBuddy Code、TRAE 目前只识别安装线索。发现程序后，还要用一次真实工具调用验证接入。
 
 **装在 D 盘也能找到吗？** Windows 版检查 PATH、常用包管理器目录和各本地固定盘的常见位置。自定义目录可以在「管理接入与模式 → 没找到？补充安装目录」粘贴程序所在文件夹或 npm 安装目录。补充路径只用于当次发现，不会执行其中的程序。请在预览中核对实际配置路径，同一用户的多个安装可能共用一份配置。
 
@@ -96,9 +106,12 @@ cd ai-guardian
 | **Claude Code** | 用户级工具前后 Hooks | 支持检查、原生确认和拒绝；受客户端版本、信任及启用状态影响 |
 | **OpenCode** | 用户级插件 | 多会话事件汇聚；待审批动作需授权后重新发起 |
 | **Codex** | 原生 PreToolUse / PostToolUse Hooks | 需要支持 Hooks 的版本与客户端信任；本机已有监督可用反馈，其他版本仍需验证 |
+| **Google Antigravity（实验）** | App、IDE、CLI 共用用户级工具前后 Hooks | 接收工具检查与回执，待审批动作授权后需重试。已通过隔离协议测试，真实会话待验收 |
 | **Gemini CLI** | BeforeTool Hook | 已有真实 CLI 合成场景验证；暂不提供关联执行回执 |
 | **Qoder CLI（实验）** | 工具前后 Hooks | 已处理本机启动 Shell 兼容问题；真实会话完整验收与自动返回原窗口尚未完成 |
 | **Pi Coding Agent（实验）** | 原生扩展 | 已有隔离 CLI/RPC 执行验证；日常终端体验与来源窗口仍需验证 |
+
+**Antigravity 用户**请核对 [Google 原生 Hooks](https://antigravity.google/docs/hooks/) 的用户配置 `~/.gemini/config/hooks.json`。此项与 Gemini CLI 分开，同一用户的 App、IDE、CLI 只需勾选一次。各端是否加载请分别验证。用户钩子未加载、超时或进程失败时，客户端仍可能执行动作。[查看接入说明](docs/quick-start.md#antigravity)
 
 通过用户级 Hook 或插件接入后，支持的后续会话可共用本地服务，无需每次在专用终端输入启动包装命令。已经运行的客户端可能需要重启或重新加载。
 

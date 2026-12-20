@@ -1,6 +1,6 @@
 # 宣传片素材说明
 
-首页循环预览及 34 秒宣传片使用 LobeHub 的 [Lobe Icons](https://github.com/lobehub/lobe-icons) 图标包中的 OpenAI、Claude 和 DeepSeek 标识，用于说明客户端接入场景。各品牌标识归各自权利人所有，展示不代表合作或背书。以下许可仅适用于引用的图标库代码。
+首页循环预览及 34 秒宣传片使用 LobeHub 的 [Lobe Icons](https://github.com/lobehub/lobe-icons) 图标包中的 OpenAI、Claude、[Google Gemini](https://lobehub.com/icons/gemini) 和 DeepSeek 标识，用于说明客户端接入场景。各品牌标识归各自权利人所有，展示不代表合作或背书。以下许可仅适用于引用的图标库代码。
 
 MIT License
 

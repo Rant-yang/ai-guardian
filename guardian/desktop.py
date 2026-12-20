@@ -34,13 +34,14 @@ def recover_position(bounds,workareas):
     return min(candidates,key=lambda p:(p[0]-x)**2+(p[1]-y)**2)
 
 
-def install_screen_recovery(form):
+def install_screen_recovery(form,check_composition):
     """Own-form UI-thread timer; no focus changes, desktop capture or foreign windows."""
     from System.Drawing import Point
     from System.Windows.Forms import Control,MouseButtons,Screen,Timer,FormWindowState
     timer=Timer();timer.Interval=2000
     def tick(sender,event):
         if form.IsDisposed or not form.Visible or form.WindowState==FormWindowState.Minimized:return
+        check_composition()
         if Control.MouseButtons!=getattr(MouseButtons,'None'):return
         areas=[(s.WorkingArea.X,s.WorkingArea.Y,s.WorkingArea.Width,s.WorkingArea.Height) for s in Screen.AllScreens]
         target=recover_position((form.Left,form.Top,form.Width,form.Height),areas)
@@ -79,11 +80,81 @@ def configure_composition(hwnd):
     region=gdi.CreateRectRgn(0,0,-1,-1)
     if not region:raise RuntimeError('DWM region creation failed')
     try:
-        # Empty blur region enables alpha composition without desktop blur.
+        # Keep the off-client region. A zero-area region loses alpha on Windows 11.
         result=dwm.DwmEnableBlurBehindWindow(hwnd,ctypes.byref(BlurBehind(3,True,region,False)))
         if result!=0:raise RuntimeError('DWM alpha composition failed')
     finally:gdi.DeleteObject(region)
     return {'alpha_composition':True,'system_backdrop_disabled':backdrop==0}
+
+
+def backdrop_changed(hwnd):
+    """Unsupported attributes (older Windows) must not cause repeated repaints."""
+    from ctypes import wintypes
+    get=ctypes.WinDLL('dwmapi').DwmGetWindowAttribute
+    get.argtypes=[wintypes.HWND,wintypes.DWORD,ctypes.c_void_p,wintypes.DWORD]
+    get.restype=ctypes.c_long
+    value=ctypes.c_int()
+    return get(hwnd,38,ctypes.byref(value),ctypes.sizeof(value))==0 and value.value!=1
+
+
+def install_composition(form,status):
+    """Install once on the WinForms UI thread, before the first Show()."""
+    from System.Drawing import Color
+    from System.Windows.Forms import Timer,FormWindowState
+    from Microsoft.Win32 import SystemEvents
+    # pywebview 6.2.1 calls this on every UserPreferenceChanged, including
+    # unrelated changes. A frameless overlay has no title bar to theme.
+    # Override only this instance, so the console keeps native theming.
+    if hasattr(form,'update_title_bar_theme'):
+        form.update_title_bar_theme=lambda:None
+    # Keep native hit testing: color keys also discard mouse input.
+    form.TransparencyKey=Color.Empty
+    form.BackColor=Color.Black
+    form.ShowInTaskbar=True
+    pending=Timer()
+    pending.Interval=120
+    closed=False
+    def refresh(*_):
+        pending.Stop()
+        if closed or form.IsDisposed or not form.IsHandleCreated:return
+        try:
+            status.update(configure_composition(form.Handle.ToInt64()))
+            form.webview.DefaultBackgroundColor=Color.Transparent
+            status.pop('composition_retry',None)
+        except (OSError,RuntimeError):
+            status.update(alpha_composition=False,composition_retry=True)
+    def check():
+        if status.get('composition_retry') or backdrop_changed(form.Handle.ToInt64()):
+            refresh()
+    def schedule(*_):
+        if closed or not form.Visible or form.WindowState==FormWindowState.Minimized:return
+        pending.Stop()
+        pending.Start()
+    def preference(*_):
+        from System import Action
+        if closed or not form.IsHandleCreated:return
+        try:form.BeginInvoke(Action(refresh))
+        except Exception:
+            if not closed and form.IsHandleCreated:raise
+    def dispose(*_):
+        nonlocal closed
+        closed=True
+        SystemEvents.UserPreferenceChanged -= preference
+        SystemEvents.DisplaySettingsChanged -= preference
+        SystemEvents.PowerModeChanged -= preference
+        pending.Stop()
+        pending.Dispose()
+    pending.Tick += refresh
+    form.HandleCreated += refresh
+    form.VisibleChanged += schedule
+    form.Resize += schedule
+    form.FormClosed += dispose
+    SystemEvents.UserPreferenceChanged += preference
+    SystemEvents.DisplaySettingsChanged += preference
+    SystemEvents.PowerModeChanged += preference
+    refresh()
+    form._screen_recovery=install_screen_recovery(form,check)
+    form._guardian_refresh=refresh
 
 
 def launch_ticket():
@@ -181,25 +252,19 @@ def main():
     ready=threading.Event()
     composition_status={}
 
+    def before_show():
+        form=window.native
+        def guard_navigation(sender,event):
+            if str(event.Uri).split('#',1)[0] != ORIGIN+'/overlay':event.Cancel=True
+        form.webview.NavigationStarting += guard_navigation
+        install_composition(form,composition_status)
+
     def native_setup():
         from System import Action
-        from System.Drawing import Color
-        def apply():
-            form=window.native
-            # Keep native hit testing: color keys also discard mouse input.
-            form.TransparencyKey=Color.Empty
-            form.BackColor=Color.Black
-            composition_status.update(configure_composition(form.Handle.ToInt64()))
-            form.webview.DefaultBackgroundColor=Color.Transparent
-            form.ShowInTaskbar=True
-            if not hasattr(controls,'_screen_recovery'):
-                controls._screen_recovery=install_screen_recovery(form)
-            def guard_navigation(sender,event):
-                if str(event.Uri).split('#',1)[0] != ORIGIN+'/overlay':event.Cancel=True
-            form.webview.NavigationStarting += guard_navigation
-            ready.set()
-        window.native.Invoke(Action(apply))
+        window.native.Invoke(Action(window.native._guardian_refresh))
+        ready.set()
 
+    window.events.before_show += before_show
     window.events.loaded += native_setup
 
     def verify():

@@ -3,6 +3,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      draft_release:
+        description: 'Prepare a draft GitHub Release from the verified main build'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -27,6 +32,8 @@ jobs:
           python -m unittest discover -s tests -p test_package_preview.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -m unittest discover -s tests -p test_trial_practice.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m unittest discover -s tests -p test_updates.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python scripts/package_preview.py --output dist/AI-Guardian-Windows.zip
       - name: Provide WebView2 on the disposable runner if missing
@@ -75,3 +82,33 @@ jobs:
           gh attestation verify AI-Guardian-Windows.zip -R "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/windows-preview.yml"
           echo "Commit $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
           echo "SHA-256 $(sha256sum AI-Guardian-Windows.zip)" >> "$GITHUB_STEP_SUMMARY"
+
+  draft:
+    if: github.event_name == 'workflow_dispatch' && inputs.draft_release && github.ref == 'refs/heads/main'
+    needs: provenance
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+      attestations: read
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: AI-Guardian-Windows
+      - name: Create draft for owner review without publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          asset=AI-Guardian-Windows.zip
+          gh attestation verify "$asset" -R "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/windows-preview.yml"
+          version=$(unzip -p "$asset" guardian/VERSION.txt | tr -d '\r')
+          [[ "$version" =~ ^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$ ]]
+          tag="v$version"
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo "Tag already exists. Use a new version." >&2
+            exit 1
+          fi
+          gh release create "$tag" "$asset" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
+            --title "AI Guardian $tag · Windows" --generate-notes

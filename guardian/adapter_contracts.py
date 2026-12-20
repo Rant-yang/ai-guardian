@@ -50,6 +50,7 @@ CONTRACTS={
     'gemini-hook':Contract('gemini','gemini',True,True,approval='retry_required'),
     'codex-hook':Contract('codex','codex-native',True,True,True,approval='retry_required',navigation='terminal_or_desktop_request'),
     'opencode-plugin':Contract('opencode','opencode',True,True,True,True,'retry_required','session_request_and_terminal','scope-4'),
+    'antigravity-hook':Contract('antigravity','antigravity',True,True,True,approval='retry_required'),
     'codex-mcp':Contract('codex','codex',scope='synthetic_demo'),
 }
 

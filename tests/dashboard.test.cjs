@@ -1490,3 +1490,59 @@ test('verification ignores unrelated reads and terminal actions then follows the
   assert.equal(vm.runInContext('connectionChecks.size',t.context),0);
   assert.equal(t.document.getElementById('connection-verification').children.length,0);
 });
+
+test('login preference requires a deliberate click and stays independent of the session',async()=>{
+  const t=setup();
+  const box=t.document.getElementById('login-start');
+  const state=s=>vm.runInContext("connected=true;loginStartState='"+s+"';renderLoginStart()",t.context);
+  state('off');assert.equal(box.checked,false);assert.equal(box.disabled,false);assert.equal(t.calls(),0);
+  const posted=[];
+  t.context.fetch=async(path,opts)=>{
+    const data=JSON.parse(opts.body);
+    posted.push([path,data]);
+    return {ok:true,json:async()=>({login_start:data.enabled?'on':'off'})};
+  };
+  box.checked=true;await box.onchange();assert.equal(box.checked,true);
+  box.checked=false;await box.onchange();assert.equal(box.checked,false);
+  assert.deepEqual(posted,[['/api/desktop/login-start',{enabled:true}],['/api/desktop/login-start',{enabled:false}]]);
+  state('conflict');assert.equal(box.disabled,true);await box.onchange();
+  state('on');vm.runInContext('applyPrivacy(true)',t.context);assert.equal(box.disabled,true);
+  await box.onchange();assert.equal(posted.length,2);
+  vm.runInContext('applyPrivacy(false);connected=false;renderLoginStart()',t.context);
+  assert.equal(box.disabled,true);
+});
+
+test('update prompt binds the displayed version and requires explicit confirmation',async()=>{
+  const t=setup(),el=id=>t.document.getElementById(id);
+  const info={current:'0.8.0',latest:'0.9.0',state:'available',installable:true,notify:true,auto:false};
+  const calls=[];
+  t.context.fetch=async(path,options)=>{
+    calls.push([path,JSON.parse(options.body)]);
+    return {ok:true,json:async()=>({...info,state:'installing'})};
+  };
+  t.context.info=info;
+  vm.runInContext("connected=true;token='test';showRelease(info)",t.context);
+  assert.match(el('release-version').textContent,/0\.9\.0/);
+  el('release-install').onclick();
+  assert.equal(el('release-confirm').hidden,false);
+  assert.equal(calls.length,0);
+  vm.runInContext("showRelease({...info,latest:'0.10.0'})",t.context);
+  assert.equal(el('release-confirm').hidden,true);
+  el('release-install').onclick();
+  await el('release-yes').onclick();
+  assert.deepEqual(calls,[['/api/updates',{action:'install',confirmed:true,version:'0.10.0'}]]);
+  assert.equal(el('release-check').disabled,true);
+});
+
+test('update controls stay out of overlay, source installs and privacy mode',()=>{
+  for(const path of ['/','/overlay']){
+    const t=setup(path),el=id=>t.document.getElementById(id);
+    vm.runInContext("connected=true;showRelease({current:'0.8.0',state:'available',latest:'0.9.1',notify:true,installable:false})",t.context);
+    if(path==='/overlay')assert.match(el('overlay-console').title,/0\.9\.1/);
+    else {
+      assert.equal(el('release-install').hidden,true);
+      vm.runInContext('privacyMode=true;showRelease(releaseInfo)',t.context);
+      assert.equal(el('release-panel').hidden,true);
+    }
+  }
+});

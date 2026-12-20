@@ -1,6 +1,6 @@
 # 本地安装候选包
 
-本地构建命令只生成预览包。main 的 Windows preview 工作流会在临时 Windows 运行器上分别用 Python 3.11、3.12 和 3.13 验证安装。选用 3.11 任务实际测试的 ZIP 作为 14 天试用附件，等三个任务都通过后再由独立任务生成和验证 GitHub 来源证明。仅使用全部通过的运行，下载方法见 [试用指南](../TRIAL.md)。目前不创建 GitHub Release，也没有 Windows 发布者签名。
+本地构建命令只生成预览包。main 的 Windows preview 工作流会在临时 Windows 运行器上分别用 Python 3.11、3.12 和 3.13 验证安装。选用 3.11 任务实际测试的 ZIP 作为 14 天试用附件，等三个任务都通过后再由独立任务生成和验证 GitHub 来源证明。仅使用全部通过的运行，下载方法见 [试用指南](../TRIAL.md)。默认构建不发布。可在 main 上手动选择创建草稿，仍没有 Windows 发布者签名。
 
 在 Windows 上用以下命令复测当前源码。安装演练会使用网络下载依赖，要求已有 Python 和 WebView2。脚本先比对本地重建结果，再解压到含中文与空格的临时目录，执行只读检查、首次安装、依赖检查和禁用包索引的二次安装。它不启动桌面，不写入真实客户端配置。Windows 桌面交互、首次信任和退出后的行为仍需人工验证。
 
@@ -88,3 +88,10 @@ v34 ZIP 包含 151 个白名单文件，409556 字节，SHA-256 `6dcb5891493928e
 独立副本 v34-test-run-01 从无 .venv 完成 setup.ps1 -NoOpen，重复安装复用已就绪环境。经独立端口启动实际服务，四条合成检查验证通过、拒绝、待审批与单次授权重试，四条均有回执；随后 stop-background.ps1 正常退出，未用 Force。SQLite 完整性 ok，全部包内源码哈希未改变。报告位于 `.local/releases/v33-validation.json`、`.local/releases/v34-validation.json`；未上传，public_release_ready 仍为 false。
 
 这是有既存 Python/WebView2 和依赖缓存的 Windows 主机验收。未声称全新操作系统、实际 Agent 动作、GUI 长时或检测准确率验收。完整 291/99 回归发生在 v33 对应源码，v34 对启动器变更做定向回归及独立安装/启停验证；其余运行代码与 v33 相同。
+
+## 发布更新
+
+1. 在 `guardian/VERSION.txt` 填写递增的三段版本号，例如 `0.8.0`，确保安装包白名单完整。合并到 main，普通推送不会触发用户更新。
+2. 在 Actions → Windows preview → Run workflow 选择 main，勾选 `draft_release`。三组 Windows 测试通过、来源证明核验通过后才创建草稿。该任务需要仓库允许工作流创建发布。草稿使用受测的 `AI-Guardian-Windows.zip`，不会静默覆盖已有发布。
+3. 审核变更记录、提交、版本标签和 ZIP，在 GitHub 发布为正式 Latest。客户端按 [最新正式版 API](https://docs.github.com/en/rest/releases/releases#get-the-latest-release) 检查 `v主.次.补丁`，跳过草稿和预发布。仅更新 main 或上传 CI 产物不会发出提醒。
+4. 安装器只接受固定仓库、固定文件名、受限 HTTPS 下载域和 GitHub API 公布的 SHA-256，版本须与包内一致。它依赖 GitHub 和维护者账号的可信性，摘要比对不等于独立的发布者签名。CI 生成的来源证明可按 TRIAL.md 独立核对。

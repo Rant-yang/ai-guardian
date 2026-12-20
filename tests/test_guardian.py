@@ -103,6 +103,7 @@ class IntegrationTests(unittest.TestCase):
             self.request('/api/policy',{'adapter':'claude-hook','mode':'critical'},headers)
         for route,adapter in (('/api/check','claude-hook'),('/api/opencode/check','opencode-plugin'),
                               ('/api/gemini/check','gemini-hook'),('/api/codex/check','codex-hook'),
+                              ('/api/antigravity/check','antigravity-hook'),
                               ('/api/qwen/check','qwen-hook'),('/api/dsh/check','dsh-plugin'),
                               ('/api/qoder/check','qoder-hook'),('/api/pi/check','pi-extension')):
             self.request('/api/policy',{'adapter':adapter,'mode':'critical'})
@@ -205,6 +206,42 @@ class IntegrationTests(unittest.TestCase):
             headers or {'Authorization': 'Bearer fixture-token', 'Content-Type': 'application/json'})
         with self.opener.open(request, timeout=5) as response:
             return json.load(response)
+
+    def test_updates_use_management_permission_and_block_pending_work(self):
+        headers={'Authorization':'Bearer '+self.server.adapter_token,'Content-Type':'application/json'}
+        with self.assertRaises(urllib.error.HTTPError) as err:self.request('/api/updates',{'action':'check'},headers)
+        self.assertEqual(err.exception.code,403)
+        self.assertFalse(self.server.update_busy())
+        with self.server.model_slot:self.assertTrue(self.server.update_busy())
+        self.engine.evaluate(payload('Read',{'file_path':'.env.guardian.demo'}),adapter='dsh-plugin')
+        self.assertTrue(self.server.update_busy())
+        self.request('/api/presentation',{'privacy_mode':True})
+        with self.assertRaises(urllib.error.HTTPError) as err:self.request('/api/updates',{'auto':True})
+        self.assertEqual(err.exception.code,409)
+        self.assertFalse(self.request('/api/overview')['updates']['auto'])
+
+    def test_login_start_requires_management_and_explicit_boolean(self):
+        path='/api/desktop/login-start'
+        with patch.object(self.server.login_start,'state',return_value='on') as setting:
+            for data in ({}, {'enabled':1}, {'enabled':'true'}, {'enabled':True,'command':'ignored'}):
+                with self.assertRaises(urllib.error.HTTPError) as err:self.request(path,data)
+                self.assertEqual(err.exception.code,400)
+            headers={'Authorization':'Bearer '+self.server.adapter_token,'Content-Type':'application/json'}
+            with self.assertRaises(urllib.error.HTTPError) as err:self.request(path,{'enabled':True},headers)
+            self.assertEqual(err.exception.code,403)
+            setting.assert_not_called()
+            self.assertEqual(self.request(path,{'enabled':True}),{'login_start':'on'})
+            setting.assert_called_once_with(True)
+            self.assertEqual(self.request('/api/overview')['login_start'],'on')
+            self.assertNotIn('login_start',self.request('/api/overview/compact'))
+            setting.return_value='conflict'
+            with self.assertRaises(urllib.error.HTTPError) as err:self.request(path,{'enabled':False})
+            self.assertEqual(err.exception.code,409)
+            self.request('/api/presentation',{'privacy_mode':True})
+            setting.reset_mock()
+            with self.assertRaises(urllib.error.HTTPError) as err:self.request(path,{'enabled':True})
+            self.assertEqual(err.exception.code,409)
+            setting.assert_not_called()
 
     def test_model_demo_respects_shared_slot_without_inference(self):
         self.assertTrue(self.server.model_slot.acquire(blocking=False))
@@ -583,6 +620,8 @@ class IntegrationTests(unittest.TestCase):
             with self.opener.open(self.server.origin+route,timeout=5) as response:
                 html=response.read().decode()
                 self.assertIn('id="monitor-open"',html)
+                self.assertEqual('class="privacy-pending compact-monitor desktop-overlay"' in html,
+                                 route=='/overlay')
                 self.assertLess(html.index('src="/orb.js"'),html.index('src="/viz.js"'))
                 self.assertIn("frame-ancestors 'none'",response.headers['Content-Security-Policy'])
         request=urllib.request.Request(self.server.origin+'/monitor',headers={'Host':'evil.invalid'})

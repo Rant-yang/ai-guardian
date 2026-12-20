@@ -20,6 +20,8 @@ from .overview import build as build_overview, compact_event
 from .adapter_contracts import presentation_catalog
 from .policy import Policy, MODES
 from .presentation import Presentation
+from .login_start import LoginStart
+from .updates import Updates
 from .rules import catalog
 from .discovery import scan
 from .codex_adapter import normalize as normalize_codex
@@ -41,7 +43,7 @@ except (OSError,ValueError): SOURCE_AT_IMPORT=None
 
 ROOT = Path(__file__).resolve().parent.parent
 ADAPTER_POST_ROUTES=frozenset(('/api/check','/api/codex/check','/api/opencode/check',
-    '/api/gemini/check','/api/qoder/check','/api/qwen/check','/api/dsh/check','/api/pi/check','/api/native-confirmation','/api/receipt','/api/opencode/heartbeat','/api/opencode/navigation-result','/api/mcp/demo'))
+    '/api/gemini/check','/api/qoder/check','/api/antigravity/check','/api/qwen/check','/api/dsh/check','/api/pi/check','/api/native-confirmation','/api/receipt','/api/opencode/heartbeat','/api/opencode/navigation-result','/api/mcp/demo'))
 
 
 class Server(BoundedHTTPServer):
@@ -56,6 +58,8 @@ class Server(BoundedHTTPServer):
         except BaseException:
             super().server_close()
             raise
+        self.login_start = LoginStart(ROOT)
+        self.updates = Updates(ROOT, Path(policy_path).parent if policy_path else None)
         self.policy = Policy(policy_path)
         self.presentation=Presentation(Path(policy_path).with_name('presentation.json') if policy_path else None)
         self.connections = Connections(installation_resolver=resolve_binding)
@@ -89,7 +93,15 @@ class Server(BoundedHTTPServer):
                 self.navigation.remember(event,payload.get('session_id'),instance_id)
             return event
 
+    def update_busy(self):
+        if self.engine.update_busy() or not self.model_slot.acquire(blocking=False):
+            return True
+        self.model_slot.release()
+        return False
+
     def server_close(self):
+        if hasattr(self, 'updates'):
+            self.updates.stop.set()
         self.begin_drain()
         super().server_close()
         # Closing sockets cannot cancel Python work. Keep dependent resources alive
@@ -163,7 +175,12 @@ class Handler(BaseHTTPRequestHandler):
         static = {'/overlay': ('index.html', 'text/html; charset=utf-8'), '/orb': ('index.html', 'text/html; charset=utf-8'), '/': ('index.html', 'text/html; charset=utf-8'), '/monitor': ('index.html', 'text/html; charset=utf-8'), '/app.js': ('app.js', 'text/javascript; charset=utf-8'), '/deep-space.webp': ('deep-space.webp', 'image/webp'), '/orb.js': ('orb.js', 'text/javascript; charset=utf-8'), '/viz.js': ('viz.js', 'text/javascript; charset=utf-8'), '/style.css': ('style.css', 'text/css; charset=utf-8')}
         if self.path in static:
             name, mime = static[self.path]
-            return self.reply(200, (ROOT / 'web' / name).read_bytes(), mime)
+            page = (ROOT / 'web' / name).read_bytes()
+            if self.path == '/overlay':
+                # Render transparent even while the scripts are still loading.
+                page = page.replace(b'<body class="privacy-pending"',
+                                    b'<body class="privacy-pending compact-monitor desktop-overlay"', 1)
+            return self.reply(200, page, mime)
         if not self.authorized() and not (self.path=='/api/health' and self.adapter_authorized()):
             return self.reply(401, {'error': 'authentication required'})
         if self.path in ('/api/events','/api/history/export','/api/overview','/api/overview/compact') and self.server.engine.storage_status()['status']=='restart_required':
@@ -191,7 +208,10 @@ class Handler(BaseHTTPRequestHandler):
             overview['presentation']=self.server.presentation.snapshot()
             if not compact and not overview['presentation']['privacy_mode']:
                 self.server.contexts.attach(overview['events'])
-            if not compact:overview['rulebook']=catalog()
+            if not compact:
+                overview['rulebook']=catalog()
+                overview['login_start']=self.server.login_start.state()
+            overview['updates']=self.server.updates.snapshot()
             overview['storage']=self.server.engine.storage_status()
             if not compact:overview['semantic_gate']=self.server.semantic.snapshot()
             for event in overview['events']:
@@ -228,7 +248,13 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(raw)
             if not isinstance(data, dict):
                 raise ValueError('object required')
+            if self.path == '/api/updates':
+                if self.server.presentation.snapshot()['privacy_mode']:
+                    return self.reply(409, {'error':'privacy mode active'})
+                return self.reply(200, self.server.updates.command(data, self.server.update_busy))
             if self.path == '/api/service/shutdown':
+                if data.get('for_update') and (self.server.update_busy() or self.server.presentation.snapshot()['privacy_mode']):
+                    return self.reply(409, {'error':'finish pending work before updating'})
                 if data.get('confirmed') is not True or type(data.get('expected_pid')) is not int or data['expected_pid']!=os.getpid():
                     raise ValueError('Shutdown identity mismatch')
                 # Management-only route; adapter tokens never enter this branch.
@@ -307,6 +333,14 @@ class Handler(BaseHTTPRequestHandler):
                         modes=self.server.policy.snapshot(),protect_ack=data.get('protect_ack'))
                 self.server.integrations(force=True)
                 return self.reply(200,result)
+            if self.path == '/api/desktop/login-start':
+                if set(data) != {'enabled'} or type(data['enabled']) is not bool:
+                    return self.reply(400, {'error':'expected enabled boolean'})
+                if self.server.presentation.snapshot()['privacy_mode']:
+                    return self.reply(409, {'error':'privacy mode active'})
+                status=self.server.login_start.state(data['enabled'])
+                saved=status==('on' if data['enabled'] else 'off')
+                return self.reply(200 if saved else 409, {'login_start':status})
             if self.path == '/api/desktop/open':
                 log_dir=ROOT/'.local'
                 log_dir.mkdir(exist_ok=True)
@@ -358,7 +392,7 @@ class Handler(BaseHTTPRequestHandler):
                     mode=data.get('mode','observe'), adapter='pi-extension'))
             if self.path == '/api/dsh/check':
                 return self.reply(200,self.server.evaluate(data['payload'],mode=data.get('mode','observe'),adapter='dsh-plugin'))
-            if self.path in ('/api/qoder/check','/api/gemini/check','/api/qwen/check'):
+            if self.path in ('/api/qoder/check','/api/gemini/check','/api/antigravity/check','/api/qwen/check'):
                 return self.reply(200,self.server.evaluate(data['payload'], mode=data.get('mode','observe'),
                     adapter=self.path.split('/')[2]+'-hook'))
             if self.path == '/api/ollama/demo':
@@ -455,6 +489,7 @@ def run_service(options):
     server = Server(('127.0.0.1', options.port), engine, admin_token, options.data_dir/'runtime-modes.json',adapter_token=token)
     try:
         publish_endpoint(options.data_dir,server.server_port)
+        server.updates.start()
         print(f'Guardian: {server.origin} | management token file: {admin_path}', flush=True)
         server.serve_forever()
     except KeyboardInterrupt:

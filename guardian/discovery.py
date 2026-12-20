@@ -37,6 +37,12 @@ def scan(home=None, environ=None, which=None, *, folder=None, drives=None):
                     path=directory/(command+suffix)
                     if source=='指定目录':candidates[path]=(source,command)
                     else:candidates.setdefault(path,(source,command))
+        if client=='antigravity':
+            for root in dict.fromkeys((local, home/'AppData/Local')):
+                for app in ('Antigravity', 'Antigravity IDE', 'Google Antigravity'):
+                    directory=root/'Programs'/app
+                    for binary in (app+'.exe','Antigravity.exe','bin/antigravity.cmd','bin/agy.cmd','bin/agy.exe'):
+                        candidates.setdefault(directory/binary,('desktop-install',Path(binary).stem))
         if client=='ollama':candidates.setdefault(local/'Programs/Ollama/ollama.exe',('desktop-install','ollama'))
         configs=[home/config] if config else []
         scopes=[];target_error=False
@@ -58,6 +64,10 @@ def scan(home=None, environ=None, which=None, *, folder=None, drives=None):
         evidence=[dict(path=str(p),source=source,command=command,candidate_id=identity(client,p,kind='executable')) for p,(source,command) in candidates.items() if present(p)]
         found=[item['path'] for item in evidence]
         hints=[str(p) for p in configs if present(p,client=='ollama')]
+        if client=='antigravity' and not target_error:
+            # .gemini and its config folder alone are not evidence of Antigravity.
+            hints.extend(str(home/'.gemini'/name) for name in ('antigravity','antigravity-cli','antigravity-ide')
+                         if present(home/'.gemini'/name,True))
         rows.append(dict(id=client,name=name,kind=spec.kind,
             integration_available=available(spec) and not target_error,adapter=spec.adapter or None,discovery_evidence=evidence,
             configuration_scopes=scopes,capabilities=capabilities(native_adapter(client)),

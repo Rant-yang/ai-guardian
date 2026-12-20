@@ -264,6 +264,20 @@ class Engine:
             event.setdefault('receipt_at',datetime.now(timezone.utc).isoformat())
             return self._save(seq,event)
 
+    def update_busy(self):
+        """Service restart invalidates pending decisions. Include older live grants."""
+        with self.lock:
+            self._require_storage()
+            row = self.db.execute("""
+                SELECT 1 FROM events WHERE json_extract(data,'$.approval_expires_at') > ?
+                AND (json_extract(data,'$.approval_status') IN ('pending','approved') OR
+                    (json_extract(data,'$.decision_state')='awaiting_client_confirmation'
+                     AND json_extract(data,'$.native_confirmation') IS NULL
+                     AND json_extract(data,'$.approval_status') IS NULL
+                     AND json_extract(data,'$.execution_state')='unknown')) LIMIT 1
+            """, (time.time(),)).fetchone()
+            return bool(row)
+
     def events(self):
         with self.lock:
             self._require_storage()

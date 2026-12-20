@@ -12,6 +12,18 @@
 <input type="text" id="agent-folder" aria-label="本机安装目录" placeholder="例如 D:\Apps\Qwen" autocomplete="off" spellcheck="false" maxlength="1024">
 <button id="scan-folder" class="btn" type="button">补充扫描</button><p id="folder-status" class="note" role="status"></p></details>
 <div id="discovery-results" aria-live="polite"></div><div id="connection-verification" aria-live="polite"></div><details class="integration-status"><summary>真实客户端模式</summary><div id="mode-controls"></div><p class="note">保存后用于下一次工具检查；接入后照常使用，左侧会自动显示收到的动作。</p></details></details><div class="divider"></div>
+<section class="login-start">
+<label><span>登录后自动启动悬浮球</span><input id="login-start" type="checkbox" role="switch" aria-describedby="login-start-help" disabled></label>
+<p id="login-start-help" role="status">正在读取本机设置…</p>
+</section>
+<details class="disclosure" id="release-panel" hidden>
+<summary>版本更新 <span id="release-version"></span></summary>
+<p id="release-note" class="note" role="status"></p>
+<div class="release-actions"><button id="release-check" class="btn" type="button">检查更新</button><button id="release-install" class="btn primary" type="button" hidden>立即更新</button><button id="release-later" class="btn" type="button" hidden>稍后</button></div>
+<div id="release-confirm" hidden><p class="note" id="release-question"></p><div class="release-actions"><button id="release-yes" type="button" class="btn primary">确认更新并重启</button><button id="release-no" type="button" class="btn">取消</button></div></div>
+<label class="release-auto"><input type="checkbox" id="release-auto">每天自动检查新版</label>
+<p class="note">检查时访问 GitHub，不上传动作记录。只提醒，确认后才下载。</p>
+</details>
 <details class="disclosure" id="coverage-details"><summary>接入能力与诊断</summary>
 <p class="note" id="coverage-sync">连接后显示当前状态</p>
 <div id="coverage-live"></div><div id="opencode-instances"></div>

@@ -2,12 +2,12 @@
 
 第一次使用，只要安装 Guardian、选好 Agent、重新打开客户端。之后在自己的项目里照常工作。
 
-> 已经接入过旧目录？请先按[更新与移动目录](maintenance.md#更新与移动目录)撤销旧接入，再安装新版。不要直接删除旧目录。
+> 已经接入过？原地升级无需撤销接入。请先看[更新与移动目录](maintenance.md#更新与移动目录)，只有换目录时才需要先撤销旧接入。不要直接删除旧目录。
 
 ## 1. 安装并打开
 
 - 准备 Windows、Python 3.11–3.13、Microsoft Edge WebView2 Runtime，以及一款已安装的[受支持 Agent](../README.md#支持哪些-agent)。
-- [下载源码 ZIP](https://github.com/Rant-yang/ai-guardian/archive/refs/heads/main.zip) 或使用收到的 Windows 内测包。完整解压到准备长期保留的目录，打开能看到 **Install.cmd** 的那一层，双击它。
+- 在 [GitHub Releases](https://github.com/Rant-yang/ai-guardian/releases) 下载 **AI-Guardian-Windows.zip**。尚无正式版时可使用[预览构建](../TRIAL.md#核对下载来源可选)或收到的 Windows 内测包。完整解压到准备长期保留的目录，在能看到 **Install.cmd** 的那一层双击它。GitHub 自动生成的源码 ZIP 不支持原地升级。
 - 首次需要联网安装桌面依赖。安装器自动建立项目独立环境并打开控制台。若提示缺少 Python 或 WebView2，请先补齐再运行。安装 Guardian 本身不会把所有客户端接入。
 - 以后双击 **Guardian.vbs**。刷新浏览器后若出现连接提示，也用这个入口重新打开，不需要把令牌、模型密钥或配置文件发给任何人。
 
@@ -26,6 +26,7 @@
 
 | 客户端 | 接入后做什么 |
 | --- | --- |
+| Google Antigravity（实验） | 重开平时使用的 App、IDE 或 CLI，按需确认信任。共用一个接入选项，[各端分别验证](#antigravity)。 |
 | Claude Code、Qwen Code、Qoder CLI、Gemini CLI、Pi | 关闭旧实例，按平时的方式从项目目录重新打开。 |
 | Codex | 重开客户端，若提示审核 Hooks，核对 Guardian 的路径和用途。[查看说明](https://github.com/Rant-yang/ai-guardian/blob/main/docs/codex-native-hooks.md) |
 | OpenCode | 重启对应实例，使它重新加载用户插件。[查看说明](https://github.com/Rant-yang/ai-guardian/blob/main/docs/opencode-setup.md) |
@@ -52,6 +53,20 @@
 - **配置成功但没有新动作**　查看是否只进行了聊天、是否还在旧服务中、是否用了不同的用户配置。需要排查时，展开 **接入能力与诊断 → 全部适配器与只读验证**。只有这项可选验证有两分钟窗口，日常使用没有。
 - **关闭 Guardian 后读写受阻**　先双击 **Guardian.vbs** 恢复服务，检查是否启用了严格保护。若只想观察，改为陪伴观察并保存，再从客户端重新发起动作。严格保护在服务离线时也可能阻止操作。
 - **撤销某个客户端**　保存工作、退出对应客户端，重新扫描并勾选它，点 **预览撤销接入 → 确认仅撤销 Guardian 接入**，核对结果后重开客户端。
-- **完全退出或换目录**　关闭悬浮球只会关闭窗口。先撤销所有接入，再关闭 Guardian 窗口并运行 **Stop.cmd**。遇到冲突保留旧目录，见[维护说明](maintenance.md)。
+- **完全退出或换目录**　关闭悬浮球只会关闭窗口。换目录前先关闭登录自启动、撤销所有接入，再关闭 Guardian 窗口并运行 **Stop.cmd**。遇到冲突保留旧目录，见[维护说明](maintenance.md)。
 
 [返回首页](../README.md) · [反馈问题](https://github.com/Rant-yang/ai-guardian/issues/new) · [隐私说明](privacy.md)
+
+## Antigravity
+
+扫描后选择 **Google Antigravity**。确认接入后，Guardian 在当前用户的 `%USERPROFILE%\.gemini\config\hooks.json` 中加入 `ai-guardian` 组，不改 Gemini CLI 的 `settings.json`。已有配置先备份，同名内容不匹配时停止。撤销也只移除自己管理的组。
+
+- 重新打开常用客户端，让它读取一个普通项目文件。在 Guardian 中核对新动作和回执。CLI 可用 `/hooks` 查看是否已加载。多个端共用配置，某一端收到事件不能证明其他端已生效。
+- 按会话和调用 ID 关联动作。命令、文件路径用于检查，写入正文只参与参数摘要。不会转发上轮对话、聊天记录位置、工具输出和错误正文。其他未映射工具只记录名称与参数摘要，不能保证判断参数风险。
+- 在严格保护下，待审批动作会先被拒绝执行。批准后需在同一会话重新发起相同动作。收到工具返回并不保证命令成功。按 [Google 的约定](https://antigravity.google/docs/hooks/)，用户钩子超时、执行失败或没有加载时可能放行。当前为实验接入。
+
+## 关网页、退出与登录自启动
+
+关闭网页或悬浮球后，本地后台仍可接收已接入的动作。关闭球后没有桌面提醒。要停止后台，用 **Stop.cmd**。严格保护可能在离线时阻止动作，如需停用请先改为陪伴观察或撤销接入。
+
+重启电脑后，接入配置通常保留。默认手动双击 **Guardian-Overlay.vbs** 恢复后台与球，或用 **Guardian.vbs** 打开控制台。也可以在左侧「接入与覆盖」打开 **登录后自动启动悬浮球**，仅为当前 Windows 用户注册登录启动项，不自动打开网页。关闭开关只影响以后的登录。若系统禁用了此项，请核对 Windows 的「设置 → 应用 → 启动」。移动或删除目录前先关闭开关。
